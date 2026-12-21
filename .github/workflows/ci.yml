@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main, phase-9-evaluation]
+    branches: [main]
 
 permissions:
   contents: read
