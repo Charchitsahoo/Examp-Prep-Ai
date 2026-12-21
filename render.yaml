@@ -5,6 +5,8 @@ services:
     name: examprep-backend
     runtime: docker
     plan: free
+    # Deploy main only once GitHub Actions has passed on that commit.
+    autoDeployTrigger: checksPass
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
     healthCheckPath: /health
