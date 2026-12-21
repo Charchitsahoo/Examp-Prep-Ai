@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen, FileStack, FileText, TrendingUp } from "lucide-react";
+import { BookOpen, FileStack, FileText } from "lucide-react";
 import Link from "next/link";
 import { Card, EmptyState, ErrorBanner, Loading, PageHeader, buttonClass } from "@/components/ui";
 import { DOC_TYPE_LABELS, type Dashboard } from "@/lib/api";
@@ -13,12 +13,6 @@ export default function DashboardPage() {
     { label: "Uploaded PDFs", value: data.total_documents, icon: FileStack },
     { label: "Analysed question papers", value: data.question_papers, icon: FileText },
     { label: "Subjects", value: data.subjects, icon: BookOpen },
-    {
-      label: "Preparation progress",
-      value: data.progress_percent === null ? "—" : `${data.progress_percent}%`,
-      icon: TrendingUp,
-      note: data.progress_percent === null ? "Needs a study plan" : "Topics marked done",
-    },
   ];
 
   return (
@@ -27,13 +21,12 @@ export default function DashboardPage() {
       <ErrorBanner message={error} />
       {!data && !error && <Loading />}
       {stats && (
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          {stats.map(({ label, value, icon: Icon, note }) => (
+        <div className="grid gap-4 sm:grid-cols-3">
+          {stats.map(({ label, value, icon: Icon }) => (
             <Card key={label}>
               <Icon className="h-5 w-5 text-indigo-600" aria-hidden />
               <p className="mt-3 text-3xl font-semibold">{value}</p>
               <p className="text-sm text-slate-500">{label}</p>
-              {note && <p className="text-xs text-slate-400">{note}</p>}
             </Card>
           ))}
         </div>

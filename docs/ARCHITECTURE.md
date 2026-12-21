@@ -1,5 +1,8 @@
 # ExamPrep AI: Architecture
 
+> The study planner and mock tests built in phases 7 and 8 have since been removed. Their
+> database tables remain, unused.
+
 ## 1. System overview
 
 ```mermaid
@@ -38,7 +41,7 @@ only in the backend environment.
 
 ```
 backend/app/        FastAPI app (config, db, models, security, routers/)
-backend/app/        later: ingestion/, extraction/, rag/, analysis/, agent/, planner/, mocktest/
+backend/app/        later: ingestion/, extraction/, rag/, analysis/, agent/, planning/
 backend/alembic/    migrations, one or more per phase
 backend/tests/      pytest suite
 frontend/src/       Next.js app router pages, components, API client
@@ -92,7 +95,7 @@ frequency does not guarantee future questions, and the UI says so.
 One orchestrator, explicit state (`user_id`, `subject_id`, request, intent, tool results, errors),
 conditional edges to the tools: `syllabus_analyzer`, `question_paper_analyzer`, `topic_mapper`,
 `historical_frequency_analyzer`, `marks_distribution_analyzer`, `important_question_generator`,
-`study_plan_generator`, `mock_test_generator`, `answer_evaluator`, `knowledge_retriever`.
+`knowledge_retriever`.
 `user_id` is injected by the server, never chosen by the model.
 
 ## 8. Delivery plan

@@ -11,6 +11,7 @@ from ..models import (
     DocType,
     Document,
     ExtractedQuestion,
+    ExtractionStatus,
     QuestionTopicMapping,
     Subject,
     SyllabusCourse,
@@ -300,3 +301,17 @@ def _store(db: Session, run: AnalysisRun, records, topics, assigned, result: dic
         )
         for row in result["topics"]
     )
+
+
+def latest_analysis(db: Session, user_id: str, subject_id: str) -> dict | None:
+    run = db.scalar(
+        select(AnalysisRun)
+        .where(
+            AnalysisRun.user_id == user_id,
+            AnalysisRun.subject_id == subject_id,
+            AnalysisRun.status == ExtractionStatus.done,
+        )
+        .order_by(AnalysisRun.created_at.desc())
+        .limit(1)
+    )
+    return run.result if run else None

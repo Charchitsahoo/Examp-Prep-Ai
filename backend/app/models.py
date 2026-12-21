@@ -376,6 +376,7 @@ class MockStatus(enum.StrEnum):
 
 
 class MockTest(Extracted, Base):
+    # The planner and mock tests were removed. Their tables stay, so no data is deleted.
     __tablename__ = "mock_tests"
 
     subject_id: Mapped[str] = mapped_column(
