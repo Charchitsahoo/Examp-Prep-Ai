@@ -326,3 +326,63 @@ class StudentProgress(Extracted, Base):
     )
     done: Mapped[bool] = mapped_column(default=False)
     difficulty: Mapped[int] = mapped_column(default=2)
+
+
+class MockStatus(enum.StrEnum):
+    ready = "ready"
+    in_progress = "in_progress"
+    submitted = "submitted"  # answers saved, not yet marked
+    evaluated = "evaluated"
+
+
+class MockTest(Extracted, Base):
+    __tablename__ = "mock_tests"
+
+    subject_id: Mapped[str] = mapped_column(
+        ForeignKey("subjects.id", ondelete="CASCADE"), index=True
+    )
+    title: Mapped[str] = mapped_column(String(300))
+    total_marks: Mapped[float]
+    duration_minutes: Mapped[int]
+    difficulty: Mapped[str] = mapped_column(String(10))
+    format_source: Mapped[str] = mapped_column(String(300))
+    warnings: Mapped[list[str]] = mapped_column(JSON)
+    status: Mapped[MockStatus] = mapped_column(
+        Enum(MockStatus, native_enum=False, length=16), default=MockStatus.ready
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    late: Mapped[bool] = mapped_column(default=False)
+    score: Mapped[float | None]
+
+
+class MockTestQuestion(Extracted, Base):
+    __tablename__ = "mock_test_questions"
+
+    test_id: Mapped[str] = mapped_column(
+        ForeignKey("mock_tests.id", ondelete="CASCADE"), index=True
+    )
+    position: Mapped[int]
+    section: Mapped[str] = mapped_column(String(100))
+    marks: Mapped[float]
+    topic_id: Mapped[str | None] = mapped_column(
+        ForeignKey("syllabus_topics.id", ondelete="SET NULL"), index=True
+    )
+    # Kept by name so results survive a re-extracted syllabus.
+    topic_name: Mapped[str] = mapped_column(String(300))
+    text: Mapped[str] = mapped_column(Text)
+    origin: Mapped[str] = mapped_column(String(20))
+    source: Mapped[dict | None] = mapped_column(JSON)
+    key_points: Mapped[list[str]] = mapped_column(JSON)
+
+
+class StudentAnswer(Extracted, Base):
+    __tablename__ = "student_answers"
+
+    question_id: Mapped[str] = mapped_column(
+        ForeignKey("mock_test_questions.id", ondelete="CASCADE"), unique=True, index=True
+    )
+    text: Mapped[str] = mapped_column(Text)
+    marks_awarded: Mapped[float | None]
+    feedback: Mapped[str | None] = mapped_column(Text)
+    missing_points: Mapped[list[str] | None] = mapped_column(JSON)

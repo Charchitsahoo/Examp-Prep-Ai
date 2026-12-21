@@ -6,7 +6,9 @@ from datetime import date, timedelta
 from sqlalchemy import select
 
 from ..analysis.service import load_records, load_topics
-from ..models import Document, StudyPlan, Subject, SyllabusCourse
+from ..mock import tests as mock_tests
+from ..mock.blueprint import assign_topics
+from ..models import Document, MockStatus, MockTest, StudyPlan, Subject, SyllabusCourse
 from ..planning.questions import important_questions, pick_topics
 from ..planning.scheduler import MAX_DAYS
 from ..planning.service import latest_analysis, schedule, topic_list
@@ -251,8 +253,59 @@ def important_question_generator(ctx: Context, query: str) -> Findings:
     return findings
 
 
-# Name -> (function, description shown to the planner). Mock tests and answer
-# evaluation join this registry in Phase 8.
+DEFAULT_TEST_MARKS = 50
+
+
+def mock_test_generator(ctx: Context, query: str) -> Findings:
+    """The shape a mock paper would take. Tests are created on the Mock tests page."""
+    subject = _subject(ctx)
+    if not subject:
+        return NO_SUBJECT
+    topics, warnings = mock_tests.topics_for_test(ctx.db, ctx.user_id, subject, [])
+    if not topics:
+        return Findings(facts=warnings)
+    sections, source = mock_tests.format_for(ctx.db, ctx.user_id, subject.id, DEFAULT_TEST_MARKS)
+    findings = Findings(facts=warnings)
+    findings.facts.append(
+        "No test has been created. The student creates and takes one on the Mock tests page."
+    )
+    findings.facts.append(
+        f"A {DEFAULT_TEST_MARKS}-mark paper {source} would have: "
+        + "; ".join(f"{s.title}: {s.count} x {s.marks:g} marks" for s in sections)
+    )
+    slots = sum(s.count for s in sections)
+    names = Counter(t["name"] for t in assign_topics(topics, slots))
+    findings.facts.append("Topics it would draw on: " + ", ".join(names))
+    return findings
+
+
+def answer_evaluator(ctx: Context, query: str) -> Findings:
+    """Results of marked mock tests. Marking itself happens when a test is submitted."""
+    if not _subject(ctx):
+        return NO_SUBJECT
+    test = ctx.db.scalar(
+        select(MockTest)
+        .where(
+            MockTest.user_id == ctx.user_id,
+            MockTest.subject_id == ctx.subject_id,
+            MockTest.status == MockStatus.evaluated,
+        )
+        .order_by(MockTest.created_at.desc())
+        .limit(1)
+    )
+    if not test:
+        return Findings(facts=["No marked mock test yet. Answers are marked on submission."])
+    score, topics = mock_tests.performance(ctx.db, test)
+    findings = Findings(facts=[f"Latest mock test: {score:g} of {test.total_marks:g} marks."])
+    for row in topics:
+        weak = " (weak)" if row["weak"] else ""
+        findings.facts.append(
+            f"{row['topic']}: {row['awarded']:g}/{row['maximum']:g}, {row['percent']}%{weak}"
+        )
+    return findings
+
+
+# Name -> (function, description shown to the planner).
 TOOLS = {
     "knowledge_retriever": (
         knowledge_retriever,
@@ -279,5 +332,13 @@ TOOLS = {
     "important_question_generator": (
         important_question_generator,
         "Likely-useful past questions and new practice questions.",
+    ),
+    "mock_test_generator": (
+        mock_test_generator,
+        "The format and topics a mock exam would have.",
+    ),
+    "answer_evaluator": (
+        answer_evaluator,
+        "The student's marks and weak topics from their latest mock test.",
     ),
 }
