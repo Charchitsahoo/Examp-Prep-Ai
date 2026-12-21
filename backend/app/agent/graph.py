@@ -69,6 +69,10 @@ def keyword_plan(question: str) -> list[str]:
             "important_question_generator",
         ),
     )
+    rules += (
+        (r"mock|exam paper|test me", "mock_test_generator"),
+        (r"weak|my score|my marks|my result", "answer_evaluator"),
+    )
     chosen = [tool for pattern, tool in rules if re.search(pattern, text)]
     return [*chosen, "knowledge_retriever"][:MAX_TOOLS]
 
