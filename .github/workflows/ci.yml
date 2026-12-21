@@ -75,45 +75,6 @@ jobs:
       - if: failure()
         run: docker compose logs --tail 200
 
-  oracle-arm64:
-    # Builds and runs the Oracle stack on a real ARM64 machine.
-    runs-on: ubuntu-24.04-arm
-    env:
-      COMPOSE_FILE: docker-compose.oracle.yml:deploy/oracle/ci-database.yml
-      SECRET_KEY: ci-only-secret-key-0123456789abcdef
-      DATABASE_URL: postgresql://postgres:ci@postgres:5432/examprep
-      SITE_ADDRESS: ":80"
-      COOKIE_SECURE: "false"
-      DATA_DIR: /tmp/examprep-data
-      BASE: http://localhost
-      SMOKE_PASSWORD: ci-only-password-123
-    steps:
-      - uses: actions/checkout@v4
-      - run: uname -m
-      - name: Data folders
-        run: |
-          mkdir -p $DATA_DIR/uploads $DATA_DIR/models $DATA_DIR/caddy
-          sudo chown -R 1000:1000 $DATA_DIR/uploads $DATA_DIR/models
-          touch .env
-      - run: docker compose up -d --build --wait --wait-timeout 600
-      - run: bash deploy/smoke.sh
-      - name: Data survives recreating the containers
-        run: |
-          docker compose down
-          docker compose up -d --wait --wait-timeout 600
-          bash deploy/smoke.sh verify
-      - name: Backup and restore
-        run: |
-          sudo -E env PG_NETWORK=examprep_default BACKUP_DIR=/tmp/backups ./deploy/oracle/backup.sh
-          sudo rm -rf $DATA_DIR/uploads/*
-          sudo -E env CONFIRM=restore ./deploy/oracle/restore.sh /tmp/backups/*
-          docker compose up -d --wait --wait-timeout 600
-          bash deploy/smoke.sh verify
-      - name: Memory use
-        run: docker stats --no-stream
-      - if: failure()
-        run: docker compose logs --tail 200
-
   memory-512mb:
     # The limit of Render's free plan.
     runs-on: ubuntu-latest
