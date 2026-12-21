@@ -28,7 +28,16 @@ export interface Doc {
   year: number | null;
   doc_type: DocType;
   status: "uploaded" | "processing" | "processed" | "failed";
+  type_source: "none" | "auto" | "user";
+  ocr_pages: number;
+  error: string | null;
   created_at: string;
+}
+
+export interface Page {
+  page_number: number;
+  text: string;
+  ocr_used: boolean;
 }
 
 export interface Dashboard {

@@ -3,7 +3,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints
 
-from .models import DocStatus, DocType
+from .models import DocStatus, DocType, TypeSource
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 SubjectName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
@@ -54,7 +54,18 @@ class DocumentOut(BaseModel):
     year: int | None
     doc_type: DocType
     status: DocStatus
+    type_source: TypeSource
+    ocr_pages: int
+    error: str | None
     created_at: datetime
+
+
+class PageOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    page_number: int
+    text: str
+    ocr_used: bool
 
 
 class DocumentPatch(BaseModel):

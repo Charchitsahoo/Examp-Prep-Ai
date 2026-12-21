@@ -6,7 +6,8 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and phase plan.
 
 ## Status
 
-**Phase 1 of 9:** accounts, subjects, PDF library and dashboard. No parsing or analysis yet.
+**Phase 2 of 9:** accounts, PDF library, background text extraction with OCR fallback, automatic
+classification. No question or syllabus analysis yet.
 
 ## Run locally (Windows PowerShell)
 

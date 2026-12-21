@@ -21,6 +21,8 @@ def app(tmp_path, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", url)
     monkeypatch.setenv("STORAGE_DIR", str(tmp_path / "uploads"))
     monkeypatch.setenv("MAX_UPLOAD_MB", "1")
+    # Tests run jobs explicitly with run_next_job().
+    monkeypatch.setenv("WORKER_ENABLED", "false")
     get_settings.cache_clear()
     get_engine.cache_clear()
     auth._failures.clear()

@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     cookie_secure: bool = False
     max_upload_mb: int = 25
     max_pdf_pages: int = 500
+    max_ocr_pages: int = 100
+    worker_enabled: bool = True
 
 
 @lru_cache
