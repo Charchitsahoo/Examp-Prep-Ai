@@ -77,6 +77,12 @@ def test_empty_answer_says_the_material_does_not_cover_it(client, monkeypatch):
     assert reply["citations"] == []
 
 
+def test_spelled_out_line_breaks_become_real_ones(client, monkeypatch):
+    add_notes(client)
+    use(monkeypatch, Agent(["knowledge_retriever"], "First [S1].\\nSecond [S1]."))
+    assert ask(client, "hashing collisions")["content"] == "First [1].\nSecond [1]."
+
+
 def test_frequency_tool_supplies_computed_statistics(client, monkeypatch):
     use(monkeypatch, Model())
     subject = client.post("/subjects", json={"name": "DSA"}).json()["id"]

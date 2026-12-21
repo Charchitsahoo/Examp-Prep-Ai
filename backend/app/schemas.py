@@ -129,4 +129,5 @@ class DashboardOut(BaseModel):
     total_documents: int
     question_papers: int
     subjects: int
+    progress_percent: int | None = None
     recent_documents: list[DocumentOut]

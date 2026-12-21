@@ -22,6 +22,7 @@ from ..models import (
     User,
     new_id,
 )
+from ..planning.service import preparation_progress
 from ..rag.store import get_store
 from ..schemas import DashboardOut, DocumentOut, DocumentPatch, PageOut
 from ..security import current_user
@@ -212,6 +213,7 @@ def dashboard(user: User = Depends(current_user), db: Session = Depends(get_db))
     mine = Document.user_id == user.id
     count = select(func.count()).select_from(Document)
     return DashboardOut(
+        progress_percent=preparation_progress(db, user.id),
         total_documents=db.scalar(count.where(mine)),
         question_papers=db.scalar(
             count.where(

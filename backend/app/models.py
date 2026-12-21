@@ -1,6 +1,6 @@
 import enum
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from sqlalchemy import JSON, DateTime, Enum, ForeignKey, Index, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
@@ -302,3 +302,27 @@ class ChatMessage(Extracted, Base):
     content: Mapped[str] = mapped_column(Text)
     citations: Mapped[list[dict]] = mapped_column(JSON)
     tools: Mapped[list[str]] = mapped_column(JSON)
+
+
+class StudyPlan(Extracted, Base):
+    """The student's exam date and daily hours; the timetable is derived from them."""
+
+    __tablename__ = "study_plans"
+    __table_args__ = (UniqueConstraint("user_id", "subject_id", name="uq_study_plan_subject"),)
+
+    subject_id: Mapped[str] = mapped_column(
+        ForeignKey("subjects.id", ondelete="CASCADE"), index=True
+    )
+    exam_date: Mapped[date]
+    daily_hours: Mapped[float]
+
+
+class StudentProgress(Extracted, Base):
+    __tablename__ = "student_progress"
+    __table_args__ = (UniqueConstraint("user_id", "topic_id", name="uq_progress_topic"),)
+
+    topic_id: Mapped[str] = mapped_column(
+        ForeignKey("syllabus_topics.id", ondelete="CASCADE"), index=True
+    )
+    done: Mapped[bool] = mapped_column(default=False)
+    difficulty: Mapped[int] = mapped_column(default=2)
