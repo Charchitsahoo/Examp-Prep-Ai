@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     secret_key: str
     token_ttl_minutes: int = 60 * 24
     cookie_secure: bool = False
-    max_upload_mb: int = 25
+    max_upload_mb: int = 20
     max_pdf_pages: int = 500
     max_ocr_pages: int = 100
     worker_enabled: bool = True
