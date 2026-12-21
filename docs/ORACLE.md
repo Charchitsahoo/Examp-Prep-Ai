@@ -123,8 +123,8 @@ df -h /opt/examprep        # disk
 
 ## ARM64 compatibility
 
-Every commit is built and run on an ARM64 machine by the `oracle-arm64` CI job: a scanned PDF
-is read and searched, the containers are recreated, and a backup is restored.
+This setup is optional and no longer tested by CI. It last passed on an ARM64 machine when the
+search index moved into PostgreSQL.
 
 | Component | ARM64 |
 |---|---|
