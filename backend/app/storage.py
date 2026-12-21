@@ -10,6 +10,7 @@ import pymupdf
 from fastapi import HTTPException, UploadFile
 
 from .config import get_settings
+from .ingestion.pdf_lock import PDF_LOCK
 
 CHUNK = 1024 * 1024
 
@@ -38,7 +39,7 @@ def read_pdf(upload: UploadFile) -> tuple[bytes, str, int]:
 
     content = bytes(data)
     try:
-        with pymupdf.open(stream=content, filetype="pdf") as pdf:
+        with PDF_LOCK, pymupdf.open(stream=content, filetype="pdf") as pdf:
             if pdf.needs_pass:
                 raise HTTPException(422, "Password-protected PDFs are not supported")
             pages = pdf.page_count

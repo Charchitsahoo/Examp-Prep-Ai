@@ -1,9 +1,11 @@
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from .config import get_settings
+from .ingestion.worker import Worker
 from .routers import auth, documents, subjects
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -14,7 +16,17 @@ SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 def create_app() -> FastAPI:
     settings = get_settings()
-    app = FastAPI(title="ExamPrep AI")
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        worker = Worker() if settings.worker_enabled else None
+        if worker:
+            worker.start()
+        yield
+        if worker:
+            worker.stop()
+
+    app = FastAPI(title="ExamPrep AI", lifespan=lifespan)
 
     @app.middleware("http")
     async def guard(request: Request, call_next):

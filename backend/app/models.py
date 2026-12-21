@@ -2,7 +2,7 @@ import enum
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Index, String, UniqueConstraint
+from sqlalchemy import DateTime, Enum, ForeignKey, Index, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base
@@ -27,6 +27,21 @@ class DocStatus(enum.StrEnum):
     uploaded = "uploaded"
     processing = "processing"
     processed = "processed"
+    failed = "failed"
+
+
+class TypeSource(enum.StrEnum):
+    """Who decided doc_type. A user's choice is never overwritten."""
+
+    none = "none"
+    auto = "auto"
+    user = "user"
+
+
+class JobStatus(enum.StrEnum):
+    queued = "queued"
+    running = "running"
+    done = "done"
     failed = "failed"
 
 
@@ -79,3 +94,38 @@ class Document(Timestamps, Base):
     status: Mapped[DocStatus] = mapped_column(
         Enum(DocStatus, native_enum=False, length=32), default=DocStatus.uploaded
     )
+    type_source: Mapped[TypeSource] = mapped_column(
+        Enum(TypeSource, native_enum=False, length=16),
+        default=TypeSource.none,
+        server_default=TypeSource.none.value,
+    )
+    ocr_pages: Mapped[int] = mapped_column(default=0, server_default="0")
+    # Failure reason, or warnings when processing partly succeeded.
+    error: Mapped[str | None] = mapped_column(String(500))
+
+
+class DocumentPage(Base):
+    __tablename__ = "document_pages"
+    __table_args__ = (UniqueConstraint("document_id", "page_number", name="uq_page_number"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    document_id: Mapped[str] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    page_number: Mapped[int]
+    text: Mapped[str] = mapped_column(Text)
+    ocr_used: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ProcessingJob(Timestamps, Base):
+    __tablename__ = "processing_jobs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    document_id: Mapped[str] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), index=True
+    )
+    status: Mapped[JobStatus] = mapped_column(
+        Enum(JobStatus, native_enum=False, length=16), default=JobStatus.queued, index=True
+    )
+    attempts: Mapped[int] = mapped_column(default=0)
+    error: Mapped[str | None] = mapped_column(String(1000))

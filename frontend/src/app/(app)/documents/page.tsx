@@ -1,7 +1,8 @@
 "use client";
 
-import { FileText, Trash2, UploadCloud } from "lucide-react";
-import { type DragEvent, type FormEvent, useState } from "react";
+import { FileText, RefreshCw, ScanText, Trash2, UploadCloud } from "lucide-react";
+import { type DragEvent, type FormEvent, useEffect, useState } from "react";
+import { DocumentStatus, PageViewer } from "@/components/processing";
 import {
   Card,
   EmptyState,
@@ -34,7 +35,17 @@ export default function LibraryPage() {
   const [dragging, setDragging] = useState(false);
   const [actionError, setActionError] = useState<string>();
 
+  const [viewing, setViewing] = useState<Doc>();
   const busy = uploads.some((u) => !u.error);
+
+  // Poll while the server is still working on something.
+  const pending = documents.data?.some((d) => d.status === "uploaded" || d.status === "processing");
+  const { reload } = documents;
+  useEffect(() => {
+    if (!pending) return;
+    const timer = setInterval(reload, 2000);
+    return () => clearInterval(timer);
+  }, [pending, reload]);
 
   function patchUpload(key: number, patch: Partial<Upload>) {
     setUploads((list) => list.map((u) => (u.key === key ? { ...u, ...patch } : u)));
@@ -205,10 +216,10 @@ export default function LibraryPage() {
             Uploaded PDFs appear here.
           </EmptyState>
         ) : (
-          <table className="w-full min-w-[640px] text-left text-sm">
+          <table className="w-full min-w-[600px] text-left text-sm">
             <thead className="text-slate-500">
               <tr>
-                {["Name", "Type", "Subject", "Year", "Uploaded", "Status", ""].map((heading) => (
+                {["Name", "Type", "Subject", "Year", "Status", ""].map((heading) => (
                   <th key={heading} className="px-2 py-2 font-medium">
                     {heading}
                   </th>
@@ -218,7 +229,7 @@ export default function LibraryPage() {
             <tbody className="divide-y divide-slate-100">
               {documents.data.map((doc) => (
                 <tr key={doc.id}>
-                  <td className="max-w-48 px-2 py-2">
+                  <td className="max-w-40 px-2 py-2">
                     <a
                       href={`/api/documents/${doc.id}/file`}
                       target="_blank"
@@ -231,20 +242,26 @@ export default function LibraryPage() {
                       {doc.page_count} page{doc.page_count === 1 ? "" : "s"} ·{" "}
                       {(doc.size_bytes / 1024 / 1024).toFixed(2)} MB
                     </span>
+                    <span className="block text-xs text-slate-400">
+                      Added {new Date(doc.created_at).toLocaleDateString()}
+                    </span>
                   </td>
-                  <td className="px-2">
+                  <td className="px-1.5">
                     <select
-                      className={inputClass}
+                      className={`${inputClass} max-w-40 px-2`}
                       aria-label={`Type of ${doc.filename}`}
                       value={doc.doc_type}
                       onChange={(e) => update(doc, { doc_type: e.target.value as DocType })}
                     >
                       {typeOptions}
                     </select>
+                    {doc.type_source === "auto" && (
+                      <span className="block text-xs text-slate-400">Detected automatically</span>
+                    )}
                   </td>
-                  <td className="px-2">
+                  <td className="px-1.5">
                     <select
-                      className={inputClass}
+                      className={`${inputClass} max-w-40 px-2`}
                       aria-label={`Subject of ${doc.filename}`}
                       value={doc.subject_id ?? ""}
                       onChange={(e) => update(doc, { subject_id: e.target.value || null })}
@@ -252,16 +269,33 @@ export default function LibraryPage() {
                       {subjectOptions}
                     </select>
                   </td>
-                  <td className="px-2">{doc.year ?? "—"}</td>
-                  <td className="px-2 whitespace-nowrap">{new Date(doc.created_at).toLocaleDateString()}</td>
-                  <td className="px-2">
-                    <span className="rounded-full bg-slate-100 px-2 py-1 text-xs capitalize">{doc.status}</span>
+                  <td className="px-1.5">{doc.year ?? "—"}</td>
+                  <td className="px-1.5">
+                    <DocumentStatus doc={doc} />
                   </td>
-                  <td className="px-2">
+                  <td className="px-1.5 whitespace-nowrap">
+                    <button
+                      onClick={() => setViewing(doc)}
+                      disabled={doc.status !== "processed"}
+                      aria-label={`View extracted text of ${doc.filename}`}
+                      title="View extracted text"
+                      className="rounded p-1.5 text-slate-400 hover:bg-indigo-50 hover:text-indigo-600 disabled:opacity-30"
+                    >
+                      <ScanText className="h-4 w-4" aria-hidden />
+                    </button>
+                    <button
+                      onClick={() => run(() => api(`/documents/${doc.id}/process`, "POST"))}
+                      disabled={doc.status === "uploaded" || doc.status === "processing"}
+                      aria-label={`Reprocess ${doc.filename}`}
+                      title="Reprocess"
+                      className="rounded p-1.5 text-slate-400 hover:bg-indigo-50 hover:text-indigo-600 disabled:opacity-30"
+                    >
+                      <RefreshCw className="h-4 w-4" aria-hidden />
+                    </button>
                     <button
                       onClick={() => remove(doc)}
                       aria-label={`Delete ${doc.filename}`}
-                      className="rounded p-2 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                      className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
                     >
                       <Trash2 className="h-4 w-4" aria-hidden />
                     </button>
@@ -271,12 +305,9 @@ export default function LibraryPage() {
             </tbody>
           </table>
         )}
-        {documents.data && documents.data.length > 0 && (
-          <p className="mt-3 text-xs text-slate-400">
-            Text extraction and analysis are not available yet; they arrive in Phase 2 onwards.
-          </p>
-        )}
       </Card>
+
+      {viewing && <PageViewer doc={viewing} onClose={() => setViewing(undefined)} />}
     </>
   );
 }

@@ -8,8 +8,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import DocType, Document, Subject, User, new_id
-from ..schemas import DashboardOut, DocumentOut, DocumentPatch
+from ..ingestion.worker import enqueue
+from ..models import DocType, Document, DocumentPage, Subject, TypeSource, User, new_id
+from ..schemas import DashboardOut, DocumentOut, DocumentPatch, PageOut
 from ..security import current_user
 from ..storage import document_path, read_pdf
 from .subjects import owned_subject
@@ -61,12 +62,15 @@ def upload_document(
         page_count=pages,
         year=year,
         doc_type=doc_type,
+        type_source=TypeSource.none if doc_type == DocType.unclassified else TypeSource.user,
     )
     path = document_path(user.id, document.id)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(content)
     db.add(document)
     try:
+        db.flush()
+        enqueue(db, document)
         db.commit()
     except IntegrityError as exc:
         path.unlink(missing_ok=True)
@@ -121,8 +125,33 @@ def update_document(
         raise HTTPException(422, "doc_type cannot be empty")
     for field, value in changes.items():
         setattr(document, field, value)
+    if "doc_type" in changes:
+        unset = document.doc_type == DocType.unclassified
+        document.type_source = TypeSource.none if unset else TypeSource.user
     db.commit()
     return document
+
+
+@router.post("/documents/{document_id}/process", response_model=DocumentOut, status_code=202)
+def process_document(
+    document_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)
+):
+    """(Re)extract a document's text. Does nothing if it is already queued or running."""
+    document = owned_document(db, user, document_id)
+    enqueue(db, document)
+    db.commit()
+    return document
+
+
+@router.get("/documents/{document_id}/pages", response_model=list[PageOut])
+def document_pages(
+    document_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)
+):
+    document = owned_document(db, user, document_id)
+    query = select(DocumentPage).where(
+        DocumentPage.document_id == document.id, DocumentPage.user_id == user.id
+    )
+    return db.scalars(query.order_by(DocumentPage.page_number)).all()
 
 
 @router.delete("/documents/{document_id}", status_code=204)
