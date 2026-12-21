@@ -5,6 +5,9 @@ services:
     environment:
       POSTGRES_PASSWORD: ci
       POSTGRES_DB: examprep
+    # Like Neon, the database outlives the containers.
+    volumes:
+      - ci-pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "postgres", "-d", "examprep"]
       interval: 5s
@@ -13,3 +16,5 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+volumes:
+  ci-pgdata:
