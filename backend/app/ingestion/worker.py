@@ -6,7 +6,7 @@ Assumes a single API process (startup re-queues jobs left "running" by a crash).
 import logging
 import threading
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.orm import Session
 
 from .. import llm
@@ -24,6 +24,7 @@ from ..models import (
     ProcessingJob,
     TypeSource,
 )
+from ..rag import indexer
 from ..storage import document_path
 from .classifier import classify, detect_exam_year
 from .parser import parse_pdf
@@ -51,9 +52,12 @@ def enqueue(db: Session, document: Document, kind: JobKind = JobKind.parse) -> N
     if kind == JobKind.parse:
         document.status = DocStatus.uploaded
         document.error = None
-    else:
+    elif kind == JobKind.extract:
         document.extraction_status = ExtractionStatus.queued
         document.extraction_error = None
+    else:
+        document.index_status = ExtractionStatus.queued
+        document.index_error = None
     db.add(ProcessingJob(document_id=document.id, kind=kind))
 
 
@@ -64,8 +68,9 @@ def _set_state(db: Session, document_id: str, kind: JobKind, failed: str | None 
         if failed:
             values["error"] = failed
     else:
+        field = "extraction" if kind == JobKind.extract else "index"
         state = ExtractionStatus.failed if failed else ExtractionStatus.running
-        values = {"extraction_status": state, "extraction_error": failed}
+        values = {f"{field}_status": state, f"{field}_error": failed}
     db.execute(update(Document).where(Document.id == document_id).values(**values))
 
 
@@ -98,6 +103,15 @@ def recover() -> None:
         )
         for document in db.scalars(not_extracted):
             enqueue(db, document, JobKind.extract)
+        # Never indexed, or indexed with a different embedding model.
+        model = get_settings().embedding_model
+        stale = select(Document).where(
+            Document.status == DocStatus.processed,
+            Document.index_status != ExtractionStatus.failed,
+            or_(Document.index_model.is_(None), Document.index_model != model),
+        )
+        for document in db.scalars(stale):
+            enqueue(db, document, JobKind.index)
         db.commit()
 
 
@@ -164,6 +178,14 @@ def _process(db: Session, document_id: str) -> None:
     document.extraction_error = None
     if document.doc_type in extraction.EXTRACTABLE:
         enqueue(db, document, JobKind.extract)
+    enqueue(db, document, JobKind.index)
+
+
+def _index(db: Session, document_id: str) -> None:
+    indexer.index_document(db, document_id)
+    document = db.get(Document, document_id)
+    if document is not None:
+        document.index_status = ExtractionStatus.done
 
 
 def _extract(db: Session, document_id: str) -> None:
@@ -172,6 +194,7 @@ def _extract(db: Session, document_id: str) -> None:
     if document is not None:
         done = document.doc_type in extraction.EXTRACTABLE
         document.extraction_status = ExtractionStatus.done if done else ExtractionStatus.none
+        enqueue(db, document, JobKind.index)  # re-chunk along the new structure
 
 
 def run_next_job() -> bool:
@@ -182,7 +205,12 @@ def run_next_job() -> bool:
             return False
         job_id, document_id, kind = job.id, job.document_id, job.kind
         try:
-            (_process if kind == JobKind.parse else _extract)(db, document_id)
+            handlers = {
+                JobKind.parse: _process,
+                JobKind.extract: _extract,
+                JobKind.index: _index,
+            }
+            handlers[kind](db, document_id)
             db.execute(
                 update(ProcessingJob)
                 .where(ProcessingJob.id == job_id)
@@ -193,7 +221,12 @@ def run_next_job() -> bool:
             db.rollback()
             log.exception("%s of document %s failed", kind, document_id)
             safe = isinstance(exc, NoTextError | llm.LLMError)
-            message = str(exc) if safe else "The PDF could not be processed."
+            fallback = (
+                "The document could not be indexed for search."
+                if kind == JobKind.index
+                else "The PDF could not be processed."
+            )
+            message = str(exc) if safe else fallback
             db.execute(
                 update(ProcessingJob)
                 .where(ProcessingJob.id == job_id)

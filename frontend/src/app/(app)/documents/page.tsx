@@ -46,7 +46,9 @@ export default function LibraryPage() {
       d.status === "uploaded" ||
       d.status === "processing" ||
       d.extraction_status === "queued" ||
-      d.extraction_status === "running",
+      d.extraction_status === "running" ||
+      d.index_status === "queued" ||
+      d.index_status === "running",
   );
   const { reload } = documents;
   useEffect(() => {

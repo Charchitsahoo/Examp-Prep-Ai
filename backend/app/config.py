@@ -23,6 +23,17 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.5-flash-lite"
     gemini_fallback_model: str = "gemini-3.6-flash"
+    # Vector search. Without QDRANT_URL an embedded on-disk store is used.
+    qdrant_url: str | None = None
+    qdrant_api_key: SecretStr | None = None
+    qdrant_path: str = str(BACKEND_DIR / "data" / "qdrant")
+    model_cache_dir: Path = BACKEND_DIR / "data" / "models"
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+    reranker_model: str = "Xenova/ms-marco-MiniLM-L-6-v2"
+    # A passage is kept if the reranker score OR the embedding similarity is high enough.
+    min_rerank_score: float = -9.0
+    min_similarity: float = 0.66
+    similar_question_threshold: float = 0.82
 
 
 @lru_cache
