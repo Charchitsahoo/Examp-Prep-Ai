@@ -21,7 +21,8 @@ class Settings(BaseSettings):
     max_ocr_pages: int = 100
     worker_enabled: bool = True
     gemini_api_key: SecretStr | None = None
-    gemini_model: str = "gemini-3.8-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_fallback_model: str = "gemini-3.6-flash"
 
 
 @lru_cache

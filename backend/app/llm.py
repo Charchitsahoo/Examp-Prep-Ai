@@ -11,8 +11,10 @@ from .config import get_settings
 log = logging.getLogger(__name__)
 T = TypeVar("T", bound=BaseModel)
 
-ATTEMPTS = 3
-RETRY_STATUS = {408, 429, 500, 502, 503, 504}
+ROUNDS = 3  # passes over the model list
+TIMEOUT_SECONDS = 120
+# No status at all means a timeout or dropped connection.
+RETRY_STATUS = {None, 408, 429, 500, 502, 503, 504}
 
 
 class LLMError(Exception):
@@ -24,37 +26,47 @@ class LLM(Protocol):
 
 
 class GeminiLLM:
-    def __init__(self, client, model: str, backoff_seconds: float = 5):
+    def __init__(self, client, models: list[str], backoff_seconds: float = 5):
         self._client = client
-        self._model = model
+        self._models = list(dict.fromkeys(m for m in models if m))
         self._backoff = backoff_seconds
 
     def generate(self, system: str, prompt: str, schema: type[T]) -> T:
-        for attempt in range(1, ATTEMPTS + 1):
-            try:
-                interaction = self._client.interactions.create(
-                    model=self._model,
-                    system_instruction=system,
-                    input=prompt,
-                    response_format={
-                        "type": "text",
-                        "mime_type": "application/json",
-                        "schema": schema.model_json_schema(),
-                    },
-                    store=False,  # do not keep document text on the provider's side
-                )
-                return schema.model_validate_json(interaction.output_text or "")
-            except ValidationError as exc:
-                log.warning("model output did not match the schema (attempt %d)", attempt)
-                if attempt == ATTEMPTS:
-                    raise LLMError("The model returned data in an unexpected format.") from exc
-            except Exception as exc:
-                status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
-                log.warning("Gemini request failed (attempt %d): %s", attempt, exc)
-                if status not in RETRY_STATUS or attempt == ATTEMPTS:
-                    raise LLMError(_explain(status)) from exc
-                time.sleep(self._backoff * attempt**2)
-        raise AssertionError("unreachable")
+        """Try each model in turn, so one overloaded model does not fail the job."""
+        status, bad_output = None, None
+        for round_number in range(1, ROUNDS + 1):
+            for model in self._models:
+                try:
+                    return self._ask(model, system, prompt, schema)
+                except ValidationError as exc:
+                    log.warning("%s output did not match the schema", model)
+                    bad_output = exc
+                except Exception as exc:
+                    status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+                    log.warning("request to %s failed: %s", model, exc)
+                    # A bad key or request fails the same way everywhere; a missing
+                    # model (404) does not.
+                    if status not in RETRY_STATUS | {404}:
+                        raise LLMError(_explain(status)) from exc
+            if round_number < ROUNDS:
+                time.sleep(self._backoff * round_number**2)
+        if bad_output:
+            raise LLMError("The model returned data in an unexpected format.") from bad_output
+        raise LLMError(_explain(status))
+
+    def _ask(self, model: str, system: str, prompt: str, schema: type[T]) -> T:
+        interaction = self._client.interactions.create(
+            model=model,
+            system_instruction=system,
+            input=prompt,
+            response_format={
+                "type": "text",
+                "mime_type": "application/json",
+                "schema": schema.model_json_schema(),
+            },
+            store=False,  # do not keep document text on the provider's side
+        )
+        return schema.model_validate_json(interaction.output_text or "")
 
 
 def _explain(status) -> str:
@@ -73,5 +85,11 @@ def get_llm() -> LLM:
     if not key:
         raise LLMError("Add GEMINI_API_KEY to backend/.env, restart, then run extraction again.")
     from google import genai
+    from google.genai import types
 
-    return GeminiLLM(genai.Client(api_key=key), settings.gemini_model)
+    # This class does the retrying, so turn off the SDK's own retries.
+    options = types.HttpOptions(
+        timeout=TIMEOUT_SECONDS * 1000, retry_options=types.HttpRetryOptions(attempts=1)
+    )
+    client = genai.Client(api_key=key, http_options=options)
+    return GeminiLLM(client, [settings.gemini_model, settings.gemini_fallback_model])

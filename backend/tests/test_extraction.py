@@ -180,7 +180,7 @@ def gemini(*replies):
         return SimpleNamespace(output_text=reply)
 
     client = SimpleNamespace(interactions=SimpleNamespace(create=create))
-    return llm.GeminiLLM(client, "test-model", backoff_seconds=0), calls
+    return llm.GeminiLLM(client, ["main", "spare"], backoff_seconds=0), calls
 
 
 def api_error(status):
@@ -192,8 +192,21 @@ def api_error(status):
 def test_gemini_retries_bad_output_and_rate_limits():
     model, calls = gemini("not json", api_error(429), '{"questions": []}')
     assert model.generate("s", "p", PaperOut).questions == []
-    assert len(calls) == 3
+    assert [c["model"] for c in calls] == ["main", "spare", "main"]
     assert calls[0]["store"] is False
+
+
+def test_gemini_falls_back_when_the_main_model_is_busy():
+    model, calls = gemini(api_error(503), '{"questions": []}')
+    assert model.generate("s", "p", PaperOut).questions == []
+    assert [c["model"] for c in calls] == ["main", "spare"]
+
+
+def test_gemini_gives_up_after_every_model_keeps_failing():
+    model, calls = gemini(*[api_error(429)] * 6)
+    with pytest.raises(llm.LLMError, match="rate limit"):
+        model.generate("s", "p", PaperOut)
+    assert len(calls) == 6
 
 
 def test_gemini_does_not_retry_a_bad_key():
