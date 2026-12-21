@@ -20,13 +20,17 @@ SMOKE_PASSWORD=${SMOKE_PASSWORD:-$(date +%s%N)}
 for _ in $(seq 1 60); do curl "$BASE/health" >/dev/null 2>&1 && break; sleep 2; done
 curl "$BASE/health"; echo
 
+# A GitHub Actions annotation, readable without signing in to see the logs.
+failed() { echo "::error::smoke check failed: $1"; exit 1; }
+
 if [ "${1:-}" = "verify" ]; then
-  login
-  search
-  curl "$BASE/documents" | grep -q '"index_status":"done"'
-  # The stored file itself must still be downloadable.
-  id=$(curl "$BASE/documents" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
-  curl "$BASE/documents/$id/file" | head -c 5 | grep -q '%PDF-'
+  login || failed "sign in (database)"
+  curl -o "$work/docs" "$BASE/documents" || failed "list documents"
+  grep -q '"index_status":"done"' "$work/docs" || failed "document status: $(head -c 300 "$work/docs")"
+  id=$(sed -n 's/.*"id":"\([^"]*\)".*/\1/p' "$work/docs")
+  curl -o "$work/stored.pdf" "$BASE/documents/$id/file" || failed "download stored PDF"
+  [ "$(head -c 5 "$work/stored.pdf")" = "%PDF-" ] || failed "stored file is not a PDF"
+  search || failed "search after restart: ${result:-no reply}"
   echo "Data survived."
   exit 0
 fi
