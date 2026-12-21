@@ -146,3 +146,21 @@ export function uploadPdf(form: FormData, onProgress: (percent: number) => void)
     xhr.send(form);
   });
 }
+
+export interface Citation {
+  number: number;
+  document_id: string;
+  filename: string;
+  page: number | null;
+  year: number | null;
+  snippet: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  citations: Citation[];
+  tools: string[];
+  created_at: string;
+}
