@@ -24,7 +24,6 @@ from ..models import (
     new_id,
 )
 from ..planning.service import preparation_progress
-from ..rag.store import get_store
 from ..ratelimit import GENERATE, UPLOAD
 from ..schemas import DashboardOut, DocumentOut, DocumentPatch, PageOut
 from ..security import current_user
@@ -215,11 +214,6 @@ def delete_document(
     db.delete(document)
     db.commit()
     path.unlink(missing_ok=True)
-    try:
-        get_store().delete_document(document_id)
-    except Exception:
-        # Searches filter by the database, so leftover vectors are never returned.
-        log.exception("could not remove vectors of document %s", document_id)
 
 
 @router.get("/dashboard", response_model=DashboardOut)

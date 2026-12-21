@@ -5,6 +5,8 @@ services:
     name: examprep-backend
     runtime: docker
     plan: free
+    # Deploy main only once GitHub Actions has passed on that commit.
+    autoDeployTrigger: checksPass
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
     healthCheckPath: /health
@@ -25,8 +27,4 @@ services:
       - key: GEMINI_API_KEY
         sync: false
       - key: ALLOWED_ORIGINS
-        sync: false
-      - key: QDRANT_URL
-        sync: false
-      - key: QDRANT_API_KEY
         sync: false

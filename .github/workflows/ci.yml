@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17
+        image: pgvector/pgvector:pg17
         env:
           POSTGRES_PASSWORD: postgres
         ports: ["5432:5432"]
@@ -92,7 +92,7 @@ jobs:
       - run: uname -m
       - name: Data folders
         run: |
-          mkdir -p $DATA_DIR/uploads $DATA_DIR/models $DATA_DIR/qdrant $DATA_DIR/caddy
+          mkdir -p $DATA_DIR/uploads $DATA_DIR/models $DATA_DIR/caddy
           sudo chown -R 1000:1000 $DATA_DIR/uploads $DATA_DIR/models
           touch .env
       - run: docker compose up -d --build --wait --wait-timeout 600
@@ -117,6 +117,16 @@ jobs:
   memory-512mb:
     # The limit of Render's free plan.
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

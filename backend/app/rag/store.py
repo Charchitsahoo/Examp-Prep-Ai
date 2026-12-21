@@ -1,123 +1,108 @@
-"""Qdrant access. Every search is filtered by user and by an allowed document list."""
+"""Hybrid search over passage vectors kept in the database.
 
+On PostgreSQL this uses pgvector and full-text search. SQLite, used for local
+development and tests, has neither, so the same ranking is computed in Python.
+Every search is filtered by user and by an allowed document list.
+"""
+
+import math
 import re
-import threading
-from functools import lru_cache
+from collections import Counter, defaultdict
 
-from qdrant_client import QdrantClient, models
+from sqlalchemy import Float, Text, cast, func, literal_column, select
+from sqlalchemy.dialects.postgresql import TSQUERY
+from sqlalchemy.orm import Session
 
-from ..config import get_settings
+from ..models import Document, DocumentChunk, Vector
+
+KEEP = 30  # candidates taken from each of the two rankings
+RRF_K = 60
 
 
-class VectorStore:
-    def __init__(self, client: QdrantClient):
-        self._client = client
-        # The embedded (local) client is not thread-safe.
-        self._lock = threading.RLock()
+def search(
+    db: Session,
+    model_name: str,
+    dense: list[float],
+    text: str | None,
+    user_id: str,
+    document_ids: list[str],
+    limit: int,
+    kind: str | None = None,
+) -> list[tuple[str, float]]:
+    """Return (chunk_id, cosine similarity), best first.
 
-    @staticmethod
-    def collection(model_name: str) -> str:
-        # One collection per embedding model: vectors from different models do not mix.
-        return "chunks_" + re.sub(r"\W+", "_", model_name).lower()
+    Meaning and keyword rankings are merged by reciprocal rank fusion. Pass
+    text=None for meaning-only search.
+    """
+    if not document_ids:
+        return []
+    where = [
+        DocumentChunk.user_id == user_id,
+        DocumentChunk.document_id.in_(document_ids),
+        DocumentChunk.embedding.is_not(None),
+        # Vectors made by different models cannot be compared.
+        Document.index_model == model_name,
+    ]
+    if kind:
+        where.append(DocumentChunk.kind == kind)
+    rank = _postgres if db.get_bind().dialect.name == "postgresql" else _in_python
+    rankings, similarity = rank(db, where, dense, text)
 
-    def _ensure(self, name: str, size: int) -> None:
-        if not self._client.collection_exists(name):
-            self._client.create_collection(
-                name,
-                vectors_config={
-                    "dense": models.VectorParams(size=size, distance=models.Distance.COSINE)
-                },
-                sparse_vectors_config={
-                    "sparse": models.SparseVectorParams(modifier=models.Modifier.IDF)
-                },
+    scores: dict[str, float] = defaultdict(float)
+    for ranking in rankings:
+        for position, chunk_id in enumerate(ranking):
+            scores[chunk_id] += 1 / (RRF_K + position + 1)
+    best = sorted(scores, key=scores.__getitem__, reverse=True)[:limit]
+    return [(chunk_id, similarity[chunk_id]) for chunk_id in best]
+
+
+def _postgres(db, where, dense, text):
+    distance = DocumentChunk.embedding.op("<=>", return_type=Float)(cast(dense, Vector()))
+    base = (
+        select(DocumentChunk.id, (1 - distance).label("similarity"))
+        .join(Document, Document.id == DocumentChunk.document_id)
+        .where(*where)
+    )
+    found = [db.execute(base.order_by(distance).limit(KEEP)).all()]
+    if text:
+        language = literal_column("'english'")
+        # Any of the words may match, not necessarily all of them.
+        every_word = cast(func.plainto_tsquery(language, text), Text)
+        query = cast(func.replace(every_word, "&", "|"), TSQUERY)
+        words = func.to_tsvector(language, DocumentChunk.text)
+        by_words = base.where(words.op("@@")(query)).order_by(func.ts_rank(words, query).desc())
+        found.append(db.execute(by_words.limit(KEEP)).all())
+    similarity = {row.id: float(row.similarity) for rows in found for row in rows}
+    return [[row.id for row in rows] for rows in found], similarity
+
+
+def _in_python(db, where, dense, text):
+    rows = db.execute(
+        select(DocumentChunk.id, DocumentChunk.embedding, DocumentChunk.text)
+        .join(Document, Document.id == DocumentChunk.document_id)
+        .where(*where)
+    ).all()
+    similarity = {row.id: _cosine(dense, row.embedding) for row in rows}
+    rankings = [sorted(similarity, key=similarity.__getitem__, reverse=True)[:KEEP]]
+    if text:
+        words = {row.id: set(_words(row.text)) for row in rows}
+        holding = Counter(word for found in words.values() for word in found)
+        scores = {
+            chunk_id: sum(
+                math.log(1 + len(rows) / holding[w]) for w in set(_words(text)) if w in found
             )
-
-    def delete_document(self, document_id: str) -> None:
-        selector = models.FilterSelector(
-            filter=models.Filter(must=[_match("document_id", document_id)])
-        )
-        with self._lock:
-            for collection in self._client.get_collections().collections:
-                self._client.delete(collection.name, points_selector=selector)
-
-    def replace_document(self, model_name, document_id, ids, dense, sparse, payloads) -> None:
-        with self._lock:
-            self.delete_document(document_id)
-            if not ids:
-                return
-            name = self.collection(model_name)
-            self._ensure(name, len(dense[0]))
-            self._client.upsert(
-                name,
-                points=[
-                    models.PointStruct(
-                        id=i,
-                        vector={"dense": d, "sparse": models.SparseVector(**s)},
-                        payload=p,
-                    )
-                    for i, d, s, p in zip(ids, dense, sparse, payloads, strict=True)
-                ],
-            )
-
-    def search(
-        self, model_name, dense, sparse, user_id, document_ids, limit, kind=None
-    ) -> list[tuple[str, float]]:
-        """Hybrid search (dense + BM25, reciprocal rank fusion).
-
-        Returns (chunk_id, cosine similarity) in fused order. Pass sparse=None
-        for meaning-only search.
-        """
-        name = self.collection(model_name)
-        must = [
-            _match("user_id", user_id),
-            models.FieldCondition(key="document_id", match=models.MatchAny(any=document_ids)),
-        ]
-        if kind:
-            must.append(_match("kind", kind))
-        where = models.Filter(must=must)
-        with self._lock:
-            if not document_ids or not self._client.collection_exists(name):
-                return []
-            if sparse is None:
-                query = {"query": dense, "using": "dense", "query_filter": where}
-            else:
-                query = {
-                    "prefetch": [
-                        models.Prefetch(query=dense, using="dense", filter=where, limit=30),
-                        models.Prefetch(
-                            query=models.SparseVector(**sparse),
-                            using="sparse",
-                            filter=where,
-                            limit=30,
-                        ),
-                    ],
-                    "query": models.FusionQuery(fusion=models.Fusion.RRF),
-                }
-            points = self._client.query_points(
-                name, limit=limit, with_vectors=["dense"], **query
-            ).points
-        return [(str(p.id), _cosine(dense, p.vector["dense"])) for p in points]
-
-    def close(self) -> None:
-        self._client.close()
+            for chunk_id, found in words.items()
+        }
+        matching = [chunk_id for chunk_id, score in scores.items() if score]
+        rankings.append(sorted(matching, key=scores.__getitem__, reverse=True)[:KEEP])
+    return rankings, similarity
 
 
-def _match(key: str, value: str) -> models.FieldCondition:
-    return models.FieldCondition(key=key, match=models.MatchValue(value=value))
+def _words(text: str) -> list[str]:
+    return re.findall(r"\w+", text.lower())
 
 
 def _cosine(a: list[float], b: list[float]) -> float:
     dot = sum(x * y for x, y in zip(a, b, strict=True))
     norm = (sum(x * x for x in a) * sum(y * y for y in b)) ** 0.5
     return dot / norm if norm else 0.0
-
-
-@lru_cache
-def get_store() -> VectorStore:
-    settings = get_settings()
-    if settings.qdrant_url:
-        key = settings.qdrant_api_key.get_secret_value() if settings.qdrant_api_key else None
-        return VectorStore(QdrantClient(url=settings.qdrant_url, api_key=key))
-    if settings.qdrant_path == ":memory:":
-        return VectorStore(QdrantClient(":memory:"))
-    return VectorStore(QdrantClient(path=settings.qdrant_path))

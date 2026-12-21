@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Back up uploaded PDFs, the search index and the database.
+# Back up uploaded PDFs and the database (which holds the search index).
 # Run from the project folder:  sudo ./deploy/oracle/backup.sh
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -16,11 +16,11 @@ mkdir -p "$base"
 umask 077
 mkdir "$target"
 
-# Stopped briefly so that files, index and database agree with each other.
-$compose stop backend qdrant
-trap '$compose start qdrant backend' EXIT
+# Stopped briefly so that files and database agree with each other.
+$compose stop backend
+trap '$compose start backend' EXIT
 
-tar -C "$DATA_DIR" -czf "$target/files.tar.gz" uploads qdrant
+tar -C "$DATA_DIR" -czf "$target/files.tar.gz" uploads
 # The password reaches pg_dump through the environment, not the command line.
 PGURL=${DATABASE_URL/+psycopg/} docker run --rm --network "${PG_NETWORK:-bridge}" -e PGURL postgres:18 \
   sh -c 'pg_dump --format=custom --no-owner "$PGURL"' >"$target/database.dump"

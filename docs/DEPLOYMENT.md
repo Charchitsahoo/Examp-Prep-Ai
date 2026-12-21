@@ -2,7 +2,7 @@
 
 For a free Oracle Cloud VM with Neon and Vercel, see [ORACLE.md](ORACLE.md).
 
-The compose file runs the web app, the API with its document worker, PostgreSQL and Qdrant.
+The compose file runs the web app, the API with its document worker, PostgreSQL with pgvector.
 Only the web app is exposed; it proxies `/api` to the backend.
 
 ## Start
@@ -30,8 +30,8 @@ bash deploy/smoke.sh
 - The app limits failed sign-ins and expensive requests per user, counted in memory.
 - **Registration is open** until you set `REGISTRATION_OPEN=false`.
 - Run exactly one backend container. The background worker lives inside it.
-- Back up the `postgres-data` and `backend-data` volumes. Qdrant can be rebuilt by
-  reprocessing documents.
+- Back up the `postgres-data` and `backend-data` volumes. The database also
+  holds the search index.
 - Text from syllabi and papers, chat questions with retrieved passages, and mock test answers
   are sent to Google. Tell your users.
 
@@ -62,13 +62,11 @@ GEMINI_API_KEY=<your key>
 COOKIE_SECURE=true
 ALLOWED_ORIGINS=<your Vercel address>
 DOCS_ENABLED=false
-QDRANT_URL=<a free Qdrant Cloud cluster, recommended>
-QDRANT_API_KEY=<its key>
 ```
 
 - Scanned PDFs are turned off (`MAX_OCR_PAGES=0`). The CI job `memory-512mb` shows one can
   be read within 512 MB, but with little margin.
 - Document text is sent to Gemini for embeddings, and counts against its free quota.
 - The disk is wiped whenever the service restarts or wakes from sleep: uploaded PDF files are
-  lost, and without `QDRANT_URL` the search index too.
+  lost. The search index is in Neon and survives.
 

@@ -8,7 +8,7 @@ flowchart LR
   API --> DB[(PostgreSQL / SQLite in dev)]
   API --> FS[(PDF file storage)]
   API --> Q[[Job worker]]
-  Q --> P[Parse + OCR] --> X[Structured extraction] --> E[Chunk + embed] --> V[(Qdrant)]
+  Q --> P[Parse + OCR] --> X[Structured extraction] --> E[Chunk + embed] --> V[(pgvector)]
   API --> A[LangGraph orchestrator]
   A --> T[Specialised tools]
   T --> DB
@@ -26,8 +26,8 @@ only in the backend environment.
 |---|---|---|
 | LLM | Google Gemini, model set by `GEMINI_MODEL` | Selected for this project; behind an interface so it can be swapped |
 | Embeddings | Local `fastembed` model (default `BAAI/bge-small-en-v1.5`), configurable | Free, private |
-| Vector DB | Qdrant: embedded mode in dev, server via `QDRANT_URL` | No Docker needed locally |
-| Keyword search | BM25 sparse vectors in Qdrant, fused with dense results (RRF) | One store for hybrid search |
+| Vector search | pgvector in PostgreSQL; computed in Python on SQLite in dev | One database to run and back up |
+| Keyword search | PostgreSQL full-text search, fused with vector results (RRF) | Hybrid search without another service |
 | Reranking | Local cross-encoder | No per-query cost |
 | PDF / OCR | PyMuPDF; RapidOCR fallback for scanned pages | pip-installable |
 | Database | SQLAlchemy 2 + Alembic; PostgreSQL in production and CI, SQLite for local dev | Runs without a database server |
@@ -59,7 +59,7 @@ user's row both return 404.
 - Phase 8: `mock_tests`, `mock_test_questions`, `student_answers`
 
 PDFs live on disk (`STORAGE_DIR/<user_id>/<document_id>.pdf`), never in the database. Vectors live
-in Qdrant with `user_id`, `document_id`, `page`, `subject_id`, `unit`, `topic`, `year`, `doc_type`.
+on the `document_chunks` rows in the database, next to each passage's text.
 
 ## 5. RAG pipeline
 
@@ -102,7 +102,7 @@ conditional edges to the tools: `syllabus_analyzer`, `question_paper_analyzer`, 
 | 1 | Setup, auth, subjects, PDF upload library, CI | Tests pass, app runs |
 | 2 | Parsing, OCR, classification, job worker | Pages and status stored for real PDFs |
 | 3 | Syllabus and question extraction | Schema-valid records from sample papers |
-| 4 | Chunking, embeddings, Qdrant, hybrid retrieval | Retrieval tests pass |
+| 4 | Chunking, embeddings, vector store, hybrid retrieval | Retrieval tests pass |
 | 5 | Topic mapping and analysis engine | Statistics verified by unit tests |
 | 6 | LangGraph agent and cited chat | Citations verified |
 | 7 | Study planner and question generator | Plans respect hours and date |

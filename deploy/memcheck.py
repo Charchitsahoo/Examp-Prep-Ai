@@ -8,6 +8,7 @@ answers the Gemini calls, so no key or quota is used.
 """
 
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -73,6 +74,8 @@ def run(image: str, provider: str) -> str:
         "GEMINI_API_KEY": "not-a-real-key",
         "GOOGLE_GEMINI_BASE_URL": "http://localhost:9999",
     }
+    if os.environ.get("DATABASE_URL"):
+        env["DATABASE_URL"] = os.environ["DATABASE_URL"]
     flags = [part for key, value in env.items() for part in ("-e", f"{key}={value}")]
     docker(
         "run", "-d", "--name", "memcheck", "--network", "host",

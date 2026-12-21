@@ -14,9 +14,9 @@ Extraction, topic matching and the assistant use Google Gemini: add `GEMINI_API_
 `backend/.env`. The text of your syllabi and question papers, and the passages and questions used
 to answer a chat message, and your mock test answers, are sent to Google.
 
-Search runs on your machine: the first document processed downloads about 150 MB of embedding
-and reranking models into `backend/data/models`. The embedded Qdrant store allows only one
-backend process at a time; set `QDRANT_URL` to use a Qdrant server instead.
+Search runs on your machine by default: the first document processed downloads about 150 MB of embedding
+and reranking models into `backend/data/models`. Passage vectors are kept in the database: pgvector
+on PostgreSQL, or a plain Python search on the local SQLite file.
 
 ## Deploy and evaluate
 

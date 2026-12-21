@@ -1,9 +1,23 @@
 import enum
+import json
 import uuid
 from datetime import UTC, date, datetime
 
-from sqlalchemy import JSON, DateTime, Enum, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy import (
+    DDL,
+    JSON,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+    event,
+)
+from sqlalchemy.dialects.postgresql.base import ischema_names
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.types import UserDefinedType
 
 from .db import Base
 
@@ -14,6 +28,30 @@ def new_id() -> str:
 
 def utcnow() -> datetime:
     return datetime.now(UTC)
+
+
+class Vector(UserDefinedType):
+    """pgvector's `vector` type. SQLite simply keeps the same text."""
+
+    cache_ok = True
+
+    def get_col_spec(self, **_kw):
+        return "vector"
+
+    def bind_processor(self, dialect):
+        return lambda value: None if value is None else json.dumps([float(x) for x in value])
+
+    def result_processor(self, dialect, coltype):
+        return lambda value: None if value is None else json.loads(value)
+
+
+# So that schema comparison recognises the column, and new databases can create it.
+ischema_names["vector"] = Vector
+event.listen(
+    Base.metadata,
+    "before_create",
+    DDL("CREATE EXTENSION IF NOT EXISTS vector").execute_if(dialect="postgresql"),
+)
 
 
 class DocType(enum.StrEnum):
@@ -228,7 +266,7 @@ class ExtractedQuestion(Extracted, Base):
 
 
 class DocumentChunk(Extracted, Base):
-    """A retrievable passage. Its vectors live in Qdrant under the same id."""
+    """A retrievable passage and its embedding."""
 
     __tablename__ = "document_chunks"
 
@@ -241,6 +279,8 @@ class DocumentChunk(Extracted, Base):
     unit: Mapped[str | None] = mapped_column(String(300))
     question_id: Mapped[str | None] = mapped_column(String(36), index=True)
     text: Mapped[str] = mapped_column(Text)
+    # Loaded only when asked for; search reads it in the database.
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(), deferred=True)
 
 
 class AnalysisRun(Extracted, Base):
