@@ -1,0 +1,93 @@
+export type DocType = "unclassified" | "syllabus" | "question_paper" | "study_material";
+
+export const DOC_TYPE_LABELS: Record<DocType, string> = {
+  unclassified: "Unclassified",
+  syllabus: "Syllabus",
+  question_paper: "Question paper",
+  study_material: "Study material",
+};
+
+export interface User {
+  id: string;
+  email: string;
+  name: string;
+}
+
+export interface Subject {
+  id: string;
+  name: string;
+  code: string | null;
+}
+
+export interface Doc {
+  id: string;
+  subject_id: string | null;
+  filename: string;
+  size_bytes: number;
+  page_count: number;
+  year: number | null;
+  doc_type: DocType;
+  status: "uploaded" | "processing" | "processed" | "failed";
+  created_at: string;
+}
+
+export interface Dashboard {
+  total_documents: number;
+  question_papers: number;
+  subjects: number;
+  recent_documents: Doc[];
+}
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+  ) {
+    super(message);
+  }
+}
+
+// The API rejects state-changing requests without this header (CSRF protection).
+const CSRF = { "X-Requested-With": "examprep" };
+
+function errorMessage(status: number, text: string): string {
+  try {
+    const { detail } = JSON.parse(text);
+    if (typeof detail === "string") return detail;
+    if (Array.isArray(detail)) return detail.map((d) => d.msg).join(". ");
+  } catch {
+    // not JSON: fall through to the generic message
+  }
+  return status >= 500
+    ? "The server is unavailable. Check that the backend is running."
+    : `Request failed (${status})`;
+}
+
+export async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+  const response = await fetch(`/api${path}`, {
+    method,
+    headers: body ? { ...CSRF, "Content-Type": "application/json" } : CSRF,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const text = await response.text();
+  if (!response.ok) throw new ApiError(errorMessage(response.status, text), response.status);
+  return (text ? JSON.parse(text) : undefined) as T;
+}
+
+/** XMLHttpRequest rather than fetch, because it reports upload progress. */
+export function uploadPdf(form: FormData, onProgress: (percent: number) => void): Promise<Doc> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/documents/upload");
+    xhr.setRequestHeader("X-Requested-With", CSRF["X-Requested-With"]);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
+    };
+    xhr.onload = () =>
+      xhr.status === 201
+        ? resolve(JSON.parse(xhr.responseText))
+        : reject(new ApiError(errorMessage(xhr.status, xhr.responseText), xhr.status));
+    xhr.onerror = () => reject(new ApiError("Network error during upload", 0));
+    xhr.send(form);
+  });
+}
