@@ -48,6 +48,7 @@ class JobStatus(enum.StrEnum):
 class JobKind(enum.StrEnum):
     parse = "parse"
     extract = "extract"
+    index = "index"
 
 
 class ExtractionStatus(enum.StrEnum):
@@ -121,6 +122,14 @@ class Document(Timestamps, Base):
         server_default=ExtractionStatus.none.value,
     )
     extraction_error: Mapped[str | None] = mapped_column(String(500))
+    index_status: Mapped[ExtractionStatus] = mapped_column(
+        Enum(ExtractionStatus, native_enum=False, length=16),
+        default=ExtractionStatus.none,
+        server_default=ExtractionStatus.none.value,
+    )
+    index_error: Mapped[str | None] = mapped_column(String(500))
+    # Embedding model used, so a model change triggers re-indexing.
+    index_model: Mapped[str | None] = mapped_column(String(200))
 
 
 class DocumentPage(Base):
@@ -216,3 +225,19 @@ class ExtractedQuestion(Extracted, Base):
     page: Mapped[int | None]
     # False when the wording was not found on the cited page.
     verified: Mapped[bool]
+
+
+class DocumentChunk(Extracted, Base):
+    """A retrievable passage. Its vectors live in Qdrant under the same id."""
+
+    __tablename__ = "document_chunks"
+
+    document_id: Mapped[str] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), index=True
+    )
+    position: Mapped[int]
+    page: Mapped[int | None]
+    kind: Mapped[str] = mapped_column(String(32))
+    unit: Mapped[str | None] = mapped_column(String(300))
+    question_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    text: Mapped[str] = mapped_column(Text)

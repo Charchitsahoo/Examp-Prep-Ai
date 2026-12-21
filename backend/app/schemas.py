@@ -59,6 +59,8 @@ class DocumentOut(BaseModel):
     error: str | None
     extraction_status: ExtractionStatus
     extraction_error: str | None
+    index_status: ExtractionStatus
+    index_error: str | None
     created_at: datetime
 
 

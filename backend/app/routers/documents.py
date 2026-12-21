@@ -22,6 +22,7 @@ from ..models import (
     User,
     new_id,
 )
+from ..rag.store import get_store
 from ..schemas import DashboardOut, DocumentOut, DocumentPatch, PageOut
 from ..security import current_user
 from ..storage import document_path, read_pdf
@@ -147,6 +148,8 @@ def update_document(
         document.extraction_error = None
         if document.status == DocStatus.processed and document.doc_type in extraction.EXTRACTABLE:
             enqueue(db, document, JobKind.extract)
+        if document.status == DocStatus.processed:
+            enqueue(db, document, JobKind.index)
     db.commit()
     return document
 
@@ -197,6 +200,11 @@ def delete_document(
     db.delete(document)
     db.commit()
     path.unlink(missing_ok=True)
+    try:
+        get_store().delete_document(document_id)
+    except Exception:
+        # Searches filter by the database, so leftover vectors are never returned.
+        log.exception("could not remove vectors of document %s", document_id)
 
 
 @router.get("/dashboard", response_model=DashboardOut)

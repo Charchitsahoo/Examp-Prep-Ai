@@ -33,6 +33,8 @@ export interface Doc {
   error: string | null;
   extraction_status: "none" | "queued" | "running" | "done" | "failed";
   extraction_error: string | null;
+  index_status: "none" | "queued" | "running" | "done" | "failed";
+  index_error: string | null;
   created_at: string;
 }
 
@@ -72,6 +74,16 @@ export interface Course {
       verified: boolean;
     }[];
   }[];
+}
+
+export interface SearchHit {
+  chunk_id: string;
+  document_id: string;
+  filename: string;
+  doc_type: DocType;
+  year: number | null;
+  page: number | null;
+  text: string;
 }
 
 export interface Dashboard {

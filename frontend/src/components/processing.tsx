@@ -15,6 +15,14 @@ const EXTRACTION = {
   failed: "Analysis failed",
 };
 
+const SEARCH_INDEX = {
+  none: null,
+  queued: "Indexing…",
+  running: "Indexing…",
+  done: "Searchable",
+  failed: "Search indexing failed. Reprocess to retry.",
+};
+
 const STATUS = {
   uploaded: { label: "Queued", style: "bg-slate-100 text-slate-600" },
   processing: { label: "Processing", style: "bg-amber-100 text-amber-800" },
@@ -43,6 +51,15 @@ export function DocumentStatus({ doc }: { doc: Doc }) {
           }`}
         >
           {EXTRACTION[doc.extraction_status]}
+        </span>
+      )}
+      {SEARCH_INDEX[doc.index_status] && (
+        <span
+          className={`mt-1 block max-w-44 text-xs ${
+            doc.index_status === "failed" ? "text-red-600" : "text-slate-400"
+          }`}
+        >
+          {SEARCH_INDEX[doc.index_status]}
         </span>
       )}
       {doc.extraction_error && (
