@@ -1,7 +1,7 @@
 "use client";
 
-import { Search } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { MessageSquare, Send, Trash2 } from "lucide-react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import {
   Card,
   EmptyState,
@@ -11,98 +11,208 @@ import {
   buttonClass,
   inputClass,
 } from "@/components/ui";
-import { DOC_TYPE_LABELS, type SearchHit, type Subject, api } from "@/lib/api";
+import { type ChatMessage, type Citation, type Subject, api } from "@/lib/api";
 import { useApi } from "@/lib/use-api";
 
-export default function AssistantPage() {
-  const subjects = useApi<Subject[]>("/subjects");
-  const [query, setQuery] = useState("");
-  const [subjectId, setSubjectId] = useState("");
-  const [hits, setHits] = useState<SearchHit[]>();
-  const [error, setError] = useState<string>();
-  const [busy, setBusy] = useState(false);
+const SUGGESTIONS = [
+  "Which topics should I prepare first?",
+  "What is the marks weightage of each unit?",
+  "Which questions were asked more than once?",
+];
 
-  async function search(event: FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setError(undefined);
+function sourceUrl(c: Citation) {
+  return `/api/documents/${c.document_id}/file${c.page ? `#page=${c.page}` : ""}`;
+}
+
+/** The answer is plain text; only its [n] markers become links. */
+function Answer({ message }: { message: ChatMessage }) {
+  return (
+    <p className="text-sm whitespace-pre-wrap">
+      {message.content.split(/(\[\d+\])/).map((part, index) => {
+        const citation = message.citations.find((c) => part === `[${c.number}]`);
+        return citation ? (
+          <a
+            key={index}
+            href={sourceUrl(citation)}
+            target="_blank"
+            rel="noreferrer"
+            title={citation.snippet}
+            className="font-medium text-indigo-700 hover:underline"
+          >
+            {part}
+          </a>
+        ) : (
+          part
+        );
+      })}
+    </p>
+  );
+}
+
+function Message({ message }: { message: ChatMessage }) {
+  if (message.role === "user") {
+    return (
+      <div className="ml-auto w-fit max-w-[85%] rounded-xl bg-indigo-600 px-4 py-2 text-sm whitespace-pre-wrap text-white">
+        {message.content}
+      </div>
+    );
+  }
+  return (
+    <Card>
+      <Answer message={message} />
+      {message.citations.length > 0 && (
+        <ul className="mt-3 border-t border-slate-100 pt-2 text-xs text-slate-500">
+          {message.citations.map((c) => (
+            <li key={c.number}>
+              [{c.number}]{" "}
+              <a
+                href={sourceUrl(c)}
+                target="_blank"
+                rel="noreferrer"
+                className="text-indigo-700 hover:underline"
+              >
+                {c.filename}
+                {c.page && `, page ${c.page}`}
+              </a>
+              {c.year && ` (${c.year})`}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+function Conversation({ subjectId }: { subjectId: string }) {
+  const path = `/chat${subjectId ? `?subject_id=${subjectId}` : ""}`;
+  const { data, error, reload } = useApi<ChatMessage[]>(path);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState<string>();
+  const [actionError, setActionError] = useState<string>();
+  const end = useRef<HTMLDivElement>(null);
+
+  const count = data?.length;
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "nearest" });
+  }, [count, sending]);
+
+  async function send(text: string) {
+    setSending(text);
+    setDraft("");
+    setActionError(undefined);
     try {
-      setHits(
-        await api<SearchHit[]>("/search", "POST", { query, subject_id: subjectId || null }),
-      );
+      await api("/chat", "POST", { message: text, subject_id: subjectId || null });
     } catch (e) {
-      setHits(undefined);
-      setError((e as Error).message);
+      setActionError((e as Error).message);
+      setDraft(text);
     }
-    setBusy(false);
+    setSending(undefined);
+    reload();
+  }
+
+  async function clear() {
+    if (!window.confirm("Delete this conversation?")) return;
+    try {
+      await api(path, "DELETE");
+    } catch (e) {
+      setActionError((e as Error).message);
+    }
+    reload();
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!sending && draft.trim().length >= 2) send(draft.trim());
   }
 
   return (
     <>
-      <PageHeader
-        title="Study Assistant"
-        subtitle="Find passages in your materials. Conversational answers arrive in Phase 6."
-      />
-      <ErrorBanner message={error ?? subjects.error} />
-      <Card>
-        <form onSubmit={search} className="flex flex-wrap gap-2">
-          <input
-            className={`${inputClass} min-w-48 flex-1`}
-            placeholder="e.g. collision handling in hashing"
-            aria-label="Search your materials"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            required
-            minLength={2}
-            maxLength={500}
-          />
+      <ErrorBanner message={actionError ?? error} />
+      {!data && !error && <Loading />}
+      {data?.length === 0 && !sending && (
+        <Card>
+          <EmptyState icon={MessageSquare} title="Ask about your materials">
+            Answers come only from your uploaded documents, with the file and page.
+            <span className="mt-3 flex flex-col items-center gap-2">
+              {SUGGESTIONS.map((s) => (
+                <button key={s} className="text-indigo-700 hover:underline" onClick={() => send(s)}>
+                  {s}
+                </button>
+              ))}
+            </span>
+          </EmptyState>
+        </Card>
+      )}
+      <div className="space-y-4" aria-live="polite">
+        {data?.map((m) => (
+          <Message key={m.id} message={m} />
+        ))}
+        {sending && (
+          <>
+            <div className="ml-auto w-fit max-w-[85%] rounded-xl bg-indigo-600 px-4 py-2 text-sm text-white">
+              {sending}
+            </div>
+            <Loading label="Reading your materials" />
+          </>
+        )}
+      </div>
+      <div ref={end} />
+      <form onSubmit={submit} className="sticky bottom-0 mt-4 flex gap-2 bg-slate-50 py-3">
+        <input
+          className={`${inputClass} min-w-0 flex-1`}
+          placeholder="Ask a question about your subject"
+          aria-label="Your question"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          maxLength={2000}
+        />
+        <button className={buttonClass} disabled={!!sending || draft.trim().length < 2}>
+          <Send className="h-4 w-4" aria-hidden /> Send
+        </button>
+        {!!data?.length && (
+          <button
+            type="button"
+            onClick={clear}
+            aria-label="Delete conversation"
+            className="rounded-lg border border-slate-300 px-3 text-slate-500 hover:text-red-600"
+          >
+            <Trash2 className="h-4 w-4" aria-hidden />
+          </button>
+        )}
+      </form>
+    </>
+  );
+}
+
+export default function AssistantPage() {
+  const subjects = useApi<Subject[]>("/subjects");
+  const [chosen, setChosen] = useState<string>();
+  const subjectId = chosen ?? subjects.data?.[0]?.id ?? "";
+
+  return (
+    <>
+      <PageHeader title="Study Assistant" subtitle="Answers grounded in your own documents." />
+      <ErrorBanner message={subjects.error} />
+      {!subjects.data && !subjects.error ? (
+        <Loading />
+      ) : (
+        <>
           <select
-            className={inputClass}
+            className={`${inputClass} mb-4`}
             aria-label="Subject"
             value={subjectId}
-            onChange={(e) => setSubjectId(e.target.value)}
+            onChange={(e) => setChosen(e.target.value)}
           >
-            <option value="">All subjects</option>
             {subjects.data?.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
               </option>
             ))}
+            <option value="">All documents (no subject)</option>
           </select>
-          <button className={buttonClass} disabled={busy}>
-            <Search className="h-4 w-4" aria-hidden /> Search
-          </button>
-        </form>
-      </Card>
-
-      {busy && <Loading label="Searching" />}
-      {!busy && hits && hits.length === 0 && (
-        <Card className="mt-6">
-          <EmptyState icon={Search} title="Nothing relevant found">
-            Your uploaded materials do not appear to cover this.
-          </EmptyState>
-        </Card>
+          <Conversation key={subjectId} subjectId={subjectId} />
+        </>
       )}
-      {!busy &&
-        hits?.map((hit) => (
-          <Card key={hit.chunk_id} className="mt-4">
-            <p className="text-xs text-slate-500">
-              <a
-                href={`/api/documents/${hit.document_id}/file${hit.page ? `#page=${hit.page}` : ""}`}
-                target="_blank"
-                rel="noreferrer"
-                className="font-medium text-indigo-700 hover:underline"
-              >
-                {hit.filename}
-                {hit.page && `, page ${hit.page}`}
-              </a>
-              {" · "}
-              {DOC_TYPE_LABELS[hit.doc_type]}
-              {hit.year && ` · ${hit.year}`}
-            </p>
-            <p className="mt-2 text-sm whitespace-pre-wrap">{hit.text}</p>
-          </Card>
-        ))}
     </>
   );
 }

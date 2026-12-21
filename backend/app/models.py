@@ -288,3 +288,17 @@ class TopicStatistic(Extracted, Base):
     last_year: Mapped[int | None]
     score: Mapped[float]
     priority: Mapped[str] = mapped_column(String(20))
+
+
+class ChatMessage(Extracted, Base):
+    """One turn of a user's conversation about a subject (or about everything)."""
+
+    __tablename__ = "chat_messages"
+
+    subject_id: Mapped[str | None] = mapped_column(
+        ForeignKey("subjects.id", ondelete="CASCADE"), index=True
+    )
+    role: Mapped[str] = mapped_column(String(16))
+    content: Mapped[str] = mapped_column(Text)
+    citations: Mapped[list[dict]] = mapped_column(JSON)
+    tools: Mapped[list[str]] = mapped_column(JSON)

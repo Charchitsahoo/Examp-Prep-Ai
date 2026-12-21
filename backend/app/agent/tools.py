@@ -1,0 +1,204 @@
+"""The tools the agent can choose from. All are read-only and scoped to one user."""
+
+from collections import Counter
+
+from sqlalchemy import select
+
+from ..analysis.service import load_records, load_topics
+from ..models import AnalysisRun, Document, ExtractionStatus, Subject, SyllabusCourse
+from ..rag.retriever import retrieve
+from .state import Context, Findings
+
+TOP_TOPICS = 8
+SOURCES_PER_TOPIC = 2
+
+
+def knowledge_retriever(ctx: Context, query: str) -> Findings:
+    hits = retrieve(ctx.db, ctx.user_id, query, subject_id=ctx.subject_id)
+    sources = [ctx.cite(h.document_id, h.filename, h.page, h.year, h.text) for h in hits]
+    return Findings(sources=sources)
+
+
+def _subject(ctx: Context) -> Subject | None:
+    return ctx.db.get(Subject, ctx.subject_id) if ctx.subject_id else None
+
+
+NO_SUBJECT = Findings(facts=["No subject is selected. Ask the student to choose one."])
+
+
+def _result(ctx: Context) -> dict | None:
+    """The latest finished analysis of the selected subject."""
+    run = ctx.db.scalar(
+        select(AnalysisRun)
+        .where(
+            AnalysisRun.user_id == ctx.user_id,
+            AnalysisRun.subject_id == ctx.subject_id,
+            AnalysisRun.status == ExtractionStatus.done,
+        )
+        .order_by(AnalysisRun.created_at.desc())
+        .limit(1)
+    )
+    return run.result if run else None
+
+
+NOT_ANALYSED = Findings(
+    facts=["This subject has not been analysed. Tell the student to run it on the Analysis page."]
+)
+
+
+def _cite_evidence(ctx: Context, items: list[dict]) -> tuple[str, list]:
+    """Cite the most recent questions; return their markers and sources."""
+    recent = sorted(items, key=lambda e: e["year"] or 0, reverse=True)[:SOURCES_PER_TOPIC]
+    sources = [
+        ctx.cite(e["document_id"], e["filename"], e["page"], e["year"], e["text"]) for e in recent
+    ]
+    return "".join(f"[{s.id}]" for s in sources), sources
+
+
+def historical_frequency_analyzer(ctx: Context, query: str) -> Findings:
+    if not _subject(ctx):
+        return NO_SUBJECT
+    result = _result(ctx)
+    if not result:
+        return NOT_ANALYSED
+    findings = Findings(facts=[f"Based on {result['papers']} uploaded paper(s)."])
+    findings.facts += result["warnings"]
+    asked = [t for t in result["topics"] if t["appearances"]]
+    for rank, topic in enumerate(asked[:TOP_TOPICS], 1):
+        markers, sources = _cite_evidence(ctx, topic["evidence"])
+        findings.sources += sources
+        findings.facts.append(
+            f"Rank {rank}: {topic['name']} ({topic['unit']}), priority {topic['priority']}. "
+            f"{topic['explanation']} {markers}"
+        )
+    never = [t["name"] for t in result["topics"] if not t["appearances"]]
+    if never:
+        findings.facts.append(f"In the syllabus but not asked yet: {', '.join(never[:20])}.")
+    for group in result["repeated"][:TOP_TOPICS]:
+        markers, sources = _cite_evidence(ctx, group["occurrences"])
+        findings.sources += sources
+        findings.facts.append(
+            f'Repeated in {group["papers"]} papers: "{group["text"][:200]}" {markers}'
+        )
+    return findings
+
+
+def marks_distribution_analyzer(ctx: Context, query: str) -> Findings:
+    if not _subject(ctx):
+        return NO_SUBJECT
+    result = _result(ctx)
+    if not result:
+        return NOT_ANALYSED
+    findings = Findings(facts=list(result["warnings"]))
+    for unit in result["units"]:
+        evidence = [e for t in result["topics"] if t["unit"] == unit["name"] for e in t["evidence"]]
+        markers, sources = _cite_evidence(ctx, evidence)
+        findings.sources += sources
+        by_year = ", ".join(f"{y}: {m:g}" for y, m in sorted(unit["marks_by_year"].items()))
+        findings.facts.append(
+            f"{unit['name']}: {unit['total_marks']:g} marks in total, "
+            f"{unit['marks_share']:g}% of mapped marks; by year {by_year or 'none'}. {markers}"
+        )
+    return findings
+
+
+def syllabus_analyzer(ctx: Context, query: str) -> Findings:
+    subject = _subject(ctx)
+    if not subject:
+        return NO_SUBJECT
+    topics, units = load_topics(ctx.db, ctx.user_id, subject)
+    if not topics:
+        return Findings(facts=["No analysed syllabus is assigned to this subject."])
+    findings = Findings()
+    documents = {d.id: d for d in ctx.db.scalars(_documents(ctx))}
+    courses = _course_documents(ctx, units)
+    for unit in units.values():
+        names = [t for t in topics if t.unit_id == unit.id]
+        if not names:
+            continue
+        document = documents[courses[unit.course_id]]
+        title = f"Unit {unit.number}: {unit.title}" if unit.number else unit.title
+        text = f"{title}. Topics: {', '.join(t.name for t in names)}"
+        findings.sources.append(
+            ctx.cite(document.id, document.filename, names[0].page, document.year, text)
+        )
+    return findings
+
+
+def question_paper_analyzer(ctx: Context, query: str) -> Findings:
+    if not _subject(ctx):
+        return NO_SUBJECT
+    records = load_records(ctx.db, ctx.user_id, ctx.subject_id)
+    if not records:
+        return Findings(facts=["No analysed question papers are assigned to this subject."])
+    papers = Counter((r.filename, r.year) for r in records)
+    facts = [f"{name} ({year or 'year unknown'}): {n} questions." for (name, year), n in
+             sorted(papers.items(), key=lambda p: p[0][1] or 0)]  # fmt: skip
+    types = Counter(r.question_type.replace("_", " ") for r in records)
+    facts.append("Question types: " + ", ".join(f"{n} {t}" for t, n in types.most_common()) + ".")
+    return Findings(facts=facts)
+
+
+def topic_mapper(ctx: Context, query: str) -> Findings:
+    """Which past questions belong to the topic being asked about."""
+    if not _subject(ctx):
+        return NO_SUBJECT
+    result = _result(ctx)
+    if not result:
+        return NOT_ANALYSED
+    words = {w for w in query.lower().split() if len(w) > 2}
+
+    def overlap(topic) -> int:
+        text = f"{topic['name']} {topic['unit']}".lower()
+        return sum(w in text for w in words)
+
+    matches = sorted((t for t in result["topics"] if overlap(t)), key=overlap, reverse=True)[:4]
+    if not matches:
+        return Findings(facts=["No syllabus topic name matches the request."])
+    findings = Findings()
+    for topic in matches:
+        if not topic["evidence"]:
+            findings.facts.append(f"{topic['name']}: no past question found.")
+        for e in topic["evidence"][:6]:
+            source = ctx.cite(e["document_id"], e["filename"], e["page"], e["year"], e["text"])
+            findings.sources.append(source)
+            findings.facts.append(f"Past question on {topic['name']}: [{source.id}]")
+    return findings
+
+
+def _documents(ctx: Context):
+    return select(Document).where(Document.user_id == ctx.user_id)
+
+
+def _course_documents(ctx: Context, units: dict) -> dict:
+    rows = ctx.db.scalars(
+        select(SyllabusCourse).where(
+            SyllabusCourse.id.in_([u.course_id for u in units.values()]),
+            SyllabusCourse.user_id == ctx.user_id,
+        )
+    )
+    return {c.id: c.document_id for c in rows}
+
+
+# Name -> (function, description shown to the planner). Question generation, study
+# plans, mock tests and answer evaluation join this registry in Phases 7 and 8.
+TOOLS = {
+    "knowledge_retriever": (
+        knowledge_retriever,
+        "Search the text of uploaded documents. Use for explanations and content questions.",
+    ),
+    "historical_frequency_analyzer": (
+        historical_frequency_analyzer,
+        "Ranked important topics and repeated questions from past papers.",
+    ),
+    "marks_distribution_analyzer": (
+        marks_distribution_analyzer,
+        "Marks and weightage per syllabus unit and year.",
+    ),
+    "topic_mapper": (topic_mapper, "Past questions asked on a particular topic or unit."),
+    "syllabus_analyzer": (syllabus_analyzer, "The syllabus units and topics."),
+    "question_paper_analyzer": (
+        question_paper_analyzer,
+        "Overview of the uploaded papers: years, question counts and types.",
+    ),
+}

@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 
 from .config import get_settings
 from .ingestion.worker import Worker
-from .routers import analysis, auth, documents, extracted, search, subjects
+from .routers import analysis, auth, chat, documents, extracted, search, subjects
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -57,6 +57,7 @@ def create_app() -> FastAPI:
     app.include_router(extracted.router)
     app.include_router(search.router)
     app.include_router(analysis.router)
+    app.include_router(chat.router)
     return app
 
 
