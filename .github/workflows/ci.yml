@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, phase-9-evaluation]
 
 permissions:
   contents: read
@@ -44,6 +44,8 @@ jobs:
       - run: pytest -q
         env:
           TEST_DATABASE_URL: ${{ env.PG_URL }}
+      - name: Retrieval evaluation (local models only)
+        run: python -m eval.run --offline --report retrieval.md
 
   frontend:
     runs-on: ubuntu-latest
@@ -60,3 +62,15 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build
+
+  docker:
+    runs-on: ubuntu-latest
+    env:
+      SECRET_KEY: ci-only-secret-key-0123456789abcdef
+      POSTGRES_PASSWORD: cionlypassword
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up -d --build --wait --wait-timeout 300
+      - run: bash deploy/smoke.sh
+      - if: failure()
+        run: docker compose logs --tail 200

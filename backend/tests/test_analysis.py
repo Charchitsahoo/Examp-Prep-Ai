@@ -122,6 +122,15 @@ def test_end_to_end_analysis(client, subject):
     assert any("rankings are weak" in w for w in result["warnings"])
 
 
+def test_dashboard_lists_recently_analysed_subjects(client, subject):
+    assert client.get("/dashboard").json()["recent_analyses"] == []
+    add_papers(client, subject)
+    analyse(client, subject)
+    analyse(client, subject)  # analysing twice still lists the subject once
+    [recent] = client.get("/dashboard").json()["recent_analyses"]
+    assert (recent["subject_id"], recent["name"]) == (subject, "DSA")
+
+
 def test_new_paper_marks_the_result_stale(client, subject):
     add_papers(client, subject)
     analyse(client, subject)
