@@ -130,3 +130,6 @@ jobs:
         continue-on-error: true
         run: python deploy/memcheck.py examprep-backend local
 
+      - name: Probe
+        if: always()
+        run: docker run --rm -e SECRET_KEY=probe-secret-0123456789abcdef0123 -e QDRANT_PATH=:memory: -e MALLOC_ARENA_MAX=2 -e PYTHONPATH=/app -v "$PWD/deploy/probe.py:/app/probe.py:ro" examprep-backend python probe.py
