@@ -125,7 +125,10 @@ def run(image: str, provider: str) -> str:
 if __name__ == "__main__":
     server = ThreadingHTTPServer(("localhost", 9999), FakeGemini)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    result = run(sys.argv[1], sys.argv[2])
+    try:
+        result = run(sys.argv[1], sys.argv[2])
+    except (httpx.HTTPError, IndexError, ValueError) as error:
+        result = f"{sys.argv[2]}: FAILED, the server stopped answering ({type(error).__name__})"
     print(f"::notice::{result}")
     print(docker("logs", "--tail", "60", "memcheck"))
     sys.exit(0 if "PASSED" in result else 1)

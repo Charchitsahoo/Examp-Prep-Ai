@@ -6,14 +6,16 @@ from dataclasses import dataclass, field
 import numpy as np
 import pymupdf
 
+from ..config import get_settings
 from .layout import Block, reading_order
-from .ocr import ocr_blocks, release
+from .ocr import ocr_blocks, release, trim
 from .pdf_lock import PDF_LOCK
 
 log = logging.getLogger(__name__)
 
 MIN_TEXT_CHARS = 30
 OCR_DPI = 150
+LOW_MEMORY_OCR_DPI = 130
 MAX_OCR_PIXELS = 3000  # longest side; bounds memory for oversized pages
 
 
@@ -38,7 +40,8 @@ def _needs_ocr(text: str, has_graphics: bool) -> bool:
 
 def _render(page: pymupdf.Page) -> np.ndarray:
     longest = max(page.rect.width, page.rect.height)
-    zoom = min(OCR_DPI / 72, MAX_OCR_PIXELS / longest)
+    dpi = LOW_MEMORY_OCR_DPI if get_settings().low_memory else OCR_DPI
+    zoom = min(dpi / 72, MAX_OCR_PIXELS / longest)
     pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), colorspace=pymupdf.csRGB, alpha=False)
     return np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width, 3).copy()
 
@@ -76,6 +79,8 @@ def parse_pdf(content: bytes, max_ocr_pages: int) -> ParsedDocument:
                         # OCR runs outside the lock so uploads are not blocked by it.
                         blocks = ocr_blocks(image)
                         recognised = reading_order(blocks, image.shape[1])
+                        image = None
+                        trim()
                         if len(recognised) > len(parsed.text):
                             parsed.text, parsed.ocr_used = recognised, True
             except Exception:

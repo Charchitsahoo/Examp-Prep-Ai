@@ -66,6 +66,11 @@ class Settings(BaseSettings):
         return self
 
     @property
+    def low_memory(self) -> bool:
+        """Set up for a small server: trade some speed and OCR resolution for memory."""
+        return self.embedding_provider == "gemini"
+
+    @property
     def active_embedding_model(self) -> str:
         gemini = self.embedding_provider == "gemini"
         return self.gemini_embedding_model if gemini else self.embedding_model
