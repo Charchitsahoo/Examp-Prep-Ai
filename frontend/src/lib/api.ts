@@ -87,6 +87,7 @@ export interface SearchHit {
 }
 
 export interface Dashboard {
+  recent_analyses: { subject_id: string; name: string; analysed_at: string }[];
   progress_percent: number | null;
   total_documents: number;
   question_papers: number;

@@ -6,7 +6,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and phase plan.
 
 ## Status
 
-**Phase 8 of 9:** accounts, PDF library, background text extraction with OCR fallback, automatic
+**All 9 phases are built:** accounts, PDF library, background text extraction with OCR fallback, automatic
 classification, syllabus and question extraction, topic analysis and a study assistant that cites
 file and page, plus a study planner, practice questions and timed mock tests with AI marking.
 
@@ -17,6 +17,12 @@ to answer a chat message, and your mock test answers, are sent to Google.
 Search runs on your machine: the first document processed downloads about 150 MB of embedding
 and reranking models into `backend/data/models`. The embedded Qdrant store allows only one
 backend process at a time; set `QDRANT_URL` to use a Qdrant server instead.
+
+## Deploy and evaluate
+
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) covers Docker Compose and what to do before exposing the
+app. Evaluation results, on a small synthetic dataset, are in
+[backend/eval/RESULTS.md](backend/eval/RESULTS.md).
 
 ## Run locally (Windows PowerShell)
 

@@ -11,6 +11,7 @@ from ..db import get_db
 from ..extraction import service as extraction
 from ..ingestion.worker import enqueue
 from ..models import (
+    AnalysisRun,
     DocStatus,
     DocType,
     Document,
@@ -212,7 +213,18 @@ def delete_document(
 def dashboard(user: User = Depends(current_user), db: Session = Depends(get_db)):
     mine = Document.user_id == user.id
     count = select(func.count()).select_from(Document)
+    analysed = db.execute(
+        select(Subject.id, Subject.name, func.max(AnalysisRun.created_at))
+        .join(AnalysisRun, AnalysisRun.subject_id == Subject.id)
+        .where(Subject.user_id == user.id, AnalysisRun.status == ExtractionStatus.done)
+        .group_by(Subject.id, Subject.name)
+        .order_by(func.max(AnalysisRun.created_at).desc())
+        .limit(5)
+    ).all()
     return DashboardOut(
+        recent_analyses=[
+            {"subject_id": i, "name": name, "analysed_at": at} for i, name, at in analysed
+        ],
         progress_percent=preparation_progress(db, user.id),
         total_documents=db.scalar(count.where(mine)),
         question_papers=db.scalar(

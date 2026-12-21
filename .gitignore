@@ -21,3 +21,5 @@ backend/data/
 *.db
 
 .claude/settings.local.json
+backend/retrieval.md
+*.log

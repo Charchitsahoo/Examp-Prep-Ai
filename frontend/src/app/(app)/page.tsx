@@ -38,6 +38,23 @@ export default function DashboardPage() {
           ))}
         </div>
       )}
+      {data && data.recent_analyses.length > 0 && (
+        <Card className="mt-6">
+          <h2 className="font-medium">Recently analysed subjects</h2>
+          <ul className="mt-3 divide-y divide-slate-100">
+            {data.recent_analyses.map((a) => (
+              <li key={a.subject_id} className="flex justify-between gap-4 py-2 text-sm">
+                <Link href="/analysis" className="truncate text-indigo-700 hover:underline">
+                  {a.name}
+                </Link>
+                <span className="shrink-0 text-slate-500">
+                  {new Date(a.analysed_at).toLocaleDateString()}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
       {data && (
         <Card className="mt-6">
           <h2 className="font-medium">Recent uploads</h2>

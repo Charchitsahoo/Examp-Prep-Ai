@@ -125,9 +125,16 @@ class DocumentPatch(BaseModel):
     doc_type: DocType | None = None
 
 
+class RecentAnalysis(BaseModel):
+    subject_id: str
+    name: str
+    analysed_at: datetime
+
+
 class DashboardOut(BaseModel):
     total_documents: int
     question_papers: int
     subjects: int
     progress_percent: int | None = None
     recent_documents: list[DocumentOut]
+    recent_analyses: list[RecentAnalysis] = []
