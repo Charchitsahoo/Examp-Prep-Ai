@@ -1,0 +1,32 @@
+# Render blueprint for the backend. The web app runs on Vercel, the database on Neon.
+# Values marked "sync: false" are typed into Render; none belong in this file.
+services:
+  - type: web
+    name: examprep-backend
+    runtime: docker
+    plan: free
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /health
+    envVars:
+      - key: EMBEDDING_PROVIDER
+        value: gemini
+      # No scanned PDFs: OCR is slow and needs the most memory.
+      - key: MAX_OCR_PAGES
+        value: "0"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: DOCS_ENABLED
+        value: "false"
+      - key: DATABASE_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: QDRANT_URL
+        sync: false
+      - key: QDRANT_API_KEY
+        sync: false

@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 
 from .config import get_settings
 from .ingestion.worker import Worker
+from .llm import LLMError
 from .routers import (
     analysis,
     auth,
@@ -29,14 +30,17 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        worker = Worker() if settings.worker_enabled else None
+        worker = Worker(settings.worker_idle_seconds) if settings.worker_enabled else None
         if worker:
             worker.start()
         yield
         if worker:
             worker.stop()
 
-    app = FastAPI(title="ExamPrep AI", lifespan=lifespan)
+    docs = {} if settings.docs_enabled else {"docs_url": None, "redoc_url": None}
+    if not settings.docs_enabled:
+        docs["openapi_url"] = None
+    app = FastAPI(title="ExamPrep AI", lifespan=lifespan, **docs)
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
@@ -45,6 +49,11 @@ def create_app() -> FastAPI:
             # this API allows no cross-origin requests.
             if CSRF_HEADER not in request.headers:
                 return JSONResponse({"detail": "Missing request header"}, status_code=403)
+            # Browsers name the calling site; other sites are refused if a list is set.
+            allowed = {o.strip().rstrip("/") for o in settings.allowed_origins.split(",") if o}
+            origin = request.headers.get("origin")
+            if allowed and origin and origin not in allowed:
+                return JSONResponse({"detail": "Origin not allowed"}, status_code=403)
             # Reject oversized bodies before the multipart parser spools them to disk.
             length = request.headers.get("content-length")
             limit = (settings.max_upload_mb + 1) * 1024 * 1024
@@ -56,6 +65,10 @@ def create_app() -> FastAPI:
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         return response
+
+    @app.exception_handler(LLMError)
+    async def model_unavailable(_request, exc: LLMError):
+        return JSONResponse({"detail": str(exc)}, status_code=503)
 
     @app.get("/health")
     def health():

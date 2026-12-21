@@ -289,7 +289,8 @@ def main() -> int:
     report = (
         "# Evaluation results\n\n"
         f"Run on {date.today()}, {mode}, {time.time() - started:.0f} s. "
-        f"Embeddings {settings.embedding_model}, reranker {settings.reranker_model}.\n\n"
+        f"Embeddings {settings.active_embedding_model}, reranker "
+        f"{settings.reranker_model if settings.embedding_provider == 'local' else 'none'}.\n\n"
         f"The dataset is small and synthetic ({len(dataset.RETRIEVAL)} retrieval queries, "
         f"{sum(map(len, dataset.PAPERS.values()))} questions, {len(dataset.ANSWERS)} chat "
         "questions), so these scores are a regression check, not a measure of quality on real "

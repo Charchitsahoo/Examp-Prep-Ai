@@ -13,9 +13,12 @@ COPY alembic.ini .
 COPY alembic ./alembic
 COPY app ./app
 
-RUN useradd --create-home appuser && mkdir data && chown appuser data
+# A fixed user id, so the host's data folders can be given to it.
+RUN useradd --create-home --uid 1000 appuser && mkdir -p data/uploads data/models \
+    && chown -R appuser data
 USER appuser
 
 EXPOSE 8000
-# One process only: it also runs the background document worker.
-CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+# One worker process: the job queue and the models live inside it.
+ENV MALLOC_ARENA_MAX=2
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1"]

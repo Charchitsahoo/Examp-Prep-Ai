@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 os.environ.setdefault("SECRET_KEY", "test-only-secret-key-0123456789abcdef")
 
+from app import ratelimit  # noqa: E402
 from app.analysis import service as analysis_service  # noqa: E402
 from app.config import get_settings  # noqa: E402
 from app.db import Base, get_engine  # noqa: E402
@@ -71,3 +72,8 @@ def pdf_bytes(text: str = "Syllabus", pages: int = 1, **save_options) -> bytes:
         for _ in range(pages):
             doc.new_page().insert_text((72, 72), text)
         return doc.tobytes(**save_options)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_limits():
+    ratelimit.reset()

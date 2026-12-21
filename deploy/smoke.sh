@@ -6,8 +6,34 @@ BASE=${BASE:-http://localhost:3000/api}
 work=$(mktemp -d)
 curl() { command curl -sS --fail-with-body -b "$work/jar" -c "$work/jar" -H 'X-Requested-With: smoke' "$@"; }
 
+login() {
+  curl -H 'Content-Type: application/json' -o /dev/null "$BASE/auth/login" \
+    -d "{\"email\":\"smoke@example.com\",\"password\":\"$SMOKE_PASSWORD\"}"
+}
+search() {
+  result=$(curl -H 'Content-Type: application/json' "$BASE/search" -d '{"query":"how are hash collisions resolved"}')
+  echo "$result"
+  grep -qi 'chaining' <<<"$result"
+}
+SMOKE_PASSWORD=${SMOKE_PASSWORD:-$(date +%s%N)}
+
 for _ in $(seq 1 60); do curl "$BASE/health" >/dev/null 2>&1 && break; sleep 2; done
 curl "$BASE/health"; echo
+
+# A GitHub Actions annotation, readable without signing in to see the logs.
+failed() { echo "::error::smoke check failed: $1"; exit 1; }
+
+if [ "${1:-}" = "verify" ]; then
+  login || failed "sign in (database)"
+  curl -o "$work/docs" "$BASE/documents" || failed "list documents"
+  grep -q '"index_status":"done"' "$work/docs" || failed "document status: $(head -c 300 "$work/docs")"
+  id=$(sed -n 's/.*"id":"\([^"]*\)".*/\1/p' "$work/docs")
+  curl -o "$work/stored.pdf" "$BASE/documents/$id/file" || failed "download stored PDF"
+  [ "$(head -c 5 "$work/stored.pdf")" = "%PDF-" ] || failed "stored file is not a PDF"
+  search || failed "search after restart: ${result:-no reply}"
+  echo "Data survived."
+  exit 0
+fi
 
 # An image-only page, so that OCR has to run inside the container.
 docker compose exec -T backend python - >"$work/scan.pdf" <<'PY'
@@ -22,7 +48,7 @@ with pymupdf.open() as text, pymupdf.open() as scan:
 PY
 
 curl -H 'Content-Type: application/json' -o /dev/null "$BASE/auth/register" \
-  -d "{\"email\":\"smoke@example.com\",\"password\":\"$(date +%s%N)\",\"name\":\"Smoke\"}"
+  -d "{\"email\":\"smoke@example.com\",\"password\":\"$SMOKE_PASSWORD\",\"name\":\"Smoke\"}"
 curl -o /dev/null "$BASE/documents/upload" \
   -F "file=@$work/scan.pdf;type=application/pdf" -F doc_type=study_material
 
@@ -36,7 +62,5 @@ for _ in $(seq 1 120); do
   sleep 5
 done
 
-result=$(curl -H 'Content-Type: application/json' "$BASE/search" -d '{"query":"how are hash collisions resolved"}')
-echo "$result"
-grep -qi 'chaining' <<<"$result"
+search
 echo "Smoke test passed."

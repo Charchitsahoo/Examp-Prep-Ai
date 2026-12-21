@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import DocType, ExtractedQuestion, User
 from ..rag.retriever import retrieve, similar_questions
+from ..ratelimit import ASK
 from ..security import current_user
 from .documents import owned_document
 from .subjects import owned_subject
@@ -38,7 +39,7 @@ class HitOut(BaseModel):
     similarity: float
 
 
-@router.post("/search", response_model=list[HitOut])
+@router.post("/search", response_model=list[HitOut], dependencies=[ASK])
 def search(body: SearchIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     if body.subject_id:
         owned_subject(db, user, body.subject_id)

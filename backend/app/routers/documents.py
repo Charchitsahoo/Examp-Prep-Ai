@@ -25,6 +25,7 @@ from ..models import (
 )
 from ..planning.service import preparation_progress
 from ..rag.store import get_store
+from ..ratelimit import GENERATE, UPLOAD
 from ..schemas import DashboardOut, DocumentOut, DocumentPatch, PageOut
 from ..security import current_user
 from ..storage import document_path, read_pdf
@@ -48,7 +49,9 @@ def clean_filename(name: str) -> str:
     return base if len(base) <= 255 else base[:251] + ".pdf"
 
 
-@router.post("/documents/upload", response_model=DocumentOut, status_code=201)
+@router.post(
+    "/documents/upload", response_model=DocumentOut, status_code=201, dependencies=[UPLOAD]
+)
 def upload_document(
     file: UploadFile = File(...),
     doc_type: DocType = Form(DocType.unclassified),
@@ -156,7 +159,12 @@ def update_document(
     return document
 
 
-@router.post("/documents/{document_id}/process", response_model=DocumentOut, status_code=202)
+@router.post(
+    "/documents/{document_id}/process",
+    response_model=DocumentOut,
+    status_code=202,
+    dependencies=[GENERATE],
+)
 def process_document(
     document_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)
 ):
@@ -167,7 +175,12 @@ def process_document(
     return document
 
 
-@router.post("/documents/{document_id}/extract", response_model=DocumentOut, status_code=202)
+@router.post(
+    "/documents/{document_id}/extract",
+    response_model=DocumentOut,
+    status_code=202,
+    dependencies=[GENERATE],
+)
 def extract_document(
     document_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)
 ):

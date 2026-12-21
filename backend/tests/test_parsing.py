@@ -64,7 +64,7 @@ def test_scanned_page_is_ocred():
 def test_ocr_limit_is_reported():
     parsed = parse_pdf(scanned_pdf("Explain heaps"), max_ocr_pages=0)
     assert parsed.pages[0].text == ""
-    assert "OCR limit" in parsed.warnings[0]
+    assert "skipped" in parsed.warnings[0]
 
 
 def test_blank_page_is_not_ocred():

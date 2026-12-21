@@ -1,0 +1,72 @@
+# Backend for an Oracle Cloud Ampere (ARM64) VM. The web app runs on Vercel and the
+# database on Neon. See docs/ORACLE.md.
+name: examprep
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in .env}
+    volumes:
+      - ./deploy/oracle/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Certificates.
+      - ${DATA_DIR:-/opt/examprep/data}/caddy:/data
+    logging: *logging
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      qdrant:
+        condition: service_healthy
+    environment:
+      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env}
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL to your Neon connection string}
+      QDRANT_URL: http://qdrant:6333
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      REGISTRATION_OPEN: ${REGISTRATION_OPEN:-true}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+      DOCS_ENABLED: "false"
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-20}
+      MAX_PDF_PAGES: ${MAX_PDF_PAGES:-500}
+      MAX_OCR_PAGES: ${MAX_OCR_PAGES:-100}
+    volumes:
+      - ${DATA_DIR:-/opt/examprep/data}/uploads:/app/data/uploads
+      - ${DATA_DIR:-/opt/examprep/data}/models:/app/data/models
+    # Leaves room for the system on a 12 GB machine.
+    mem_limit: ${BACKEND_MEMORY:-6g}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
+      retries: 30
+    logging: *logging
+
+  qdrant:
+    image: qdrant/qdrant:v1.20.1
+    restart: unless-stopped
+    volumes:
+      - ${DATA_DIR:-/opt/examprep/data}/qdrant:/qdrant/storage
+    healthcheck:
+      # The image has no curl, so speak HTTP through bash.
+      test:
+        - CMD
+        - bash
+        - -c
+        - "exec 3<>/dev/tcp/127.0.0.1/6333 && printf 'GET /readyz HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"
+      interval: 10s
+      retries: 30
+    logging: *logging

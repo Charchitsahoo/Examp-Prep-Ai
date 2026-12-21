@@ -16,7 +16,7 @@ class Base(DeclarativeBase):
 def get_engine() -> Engine:
     url = get_settings().database_url
     if not url.startswith("sqlite"):
-        return create_engine(url, pool_pre_ping=True)
+        return create_engine(url, pool_pre_ping=True, pool_recycle=300)
 
     path = url.removeprefix("sqlite:///")
     if path and path != ":memory:":
