@@ -1,8 +1,9 @@
 import re
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
-from pydantic import SecretStr, field_validator
+from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .analysis.stats import Weights
@@ -38,6 +39,10 @@ class Settings(BaseSettings):
     qdrant_api_key: SecretStr | None = None
     qdrant_path: str = str(BACKEND_DIR / "data" / "qdrant")
     model_cache_dir: Path = BACKEND_DIR / "data" / "models"
+    # "gemini" computes embeddings through the API and skips the reranker, saving the
+    # memory of two local models (for servers with 512 MB).
+    embedding_provider: Literal["local", "gemini"] = "local"
+    gemini_embedding_model: str = "gemini-embedding-001"
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     reranker_model: str = "Xenova/ms-marco-MiniLM-L-6-v2"
     # A passage is kept if the reranker score OR the embedding similarity is high enough.
@@ -48,6 +53,22 @@ class Settings(BaseSettings):
     min_topic_similarity: float = 0.62
     # Priority score weights, e.g. PRIORITY_WEIGHTS='{"frequency":0.5,"marks":0.5}'
     priority_weights: Weights = Weights()
+
+    @model_validator(mode="after")
+    def _thresholds_for_gemini(self):
+        # Gemini vectors score closer together than the local model's, so near-duplicate
+        # and topic matching need stricter cut-offs. Explicit settings still win.
+        if self.embedding_provider == "gemini":
+            if "similar_question_threshold" not in self.model_fields_set:
+                self.similar_question_threshold = 0.91
+            if "min_topic_similarity" not in self.model_fields_set:
+                self.min_topic_similarity = 0.85
+        return self
+
+    @property
+    def active_embedding_model(self) -> str:
+        gemini = self.embedding_provider == "gemini"
+        return self.gemini_embedding_model if gemini else self.embedding_model
 
     @field_validator("database_url")
     @classmethod

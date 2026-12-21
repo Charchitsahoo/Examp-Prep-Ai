@@ -125,7 +125,7 @@ def recover() -> None:
         for document in db.scalars(not_extracted):
             enqueue(db, document, JobKind.extract)
         # Never indexed, or indexed with a different embedding model.
-        model = get_settings().embedding_model
+        model = get_settings().active_embedding_model
         stale = select(Document).where(
             Document.status == DocStatus.processed,
             Document.index_status != ExtractionStatus.failed,

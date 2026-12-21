@@ -13,7 +13,7 @@ from .pdf_lock import PDF_LOCK
 log = logging.getLogger(__name__)
 
 MIN_TEXT_CHARS = 30
-OCR_DPI = 200
+OCR_DPI = 150
 MAX_OCR_PIXELS = 3000  # longest side; bounds memory for oversized pages
 
 

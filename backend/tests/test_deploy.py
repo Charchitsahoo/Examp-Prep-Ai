@@ -1,11 +1,14 @@
 """Behaviour that matters once the app is public."""
 
+from types import SimpleNamespace
+
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
 from app.db import get_engine
 from app.ingestion import ocr, worker
 from app.models import AnalysisRun
+from app.rag import embeddings
 
 from .conftest import pdf_bytes
 from .test_documents import upload
@@ -59,3 +62,26 @@ def test_ocr_engine_can_be_released():
     ocr._engine.cache_clear()
     ocr.release()
     assert ocr._engine.cache_info().currsize == 0
+
+
+class _FakeGemini:
+    def __init__(self):
+        self.models = self
+        self.batches = []
+
+    def embed_content(self, model, contents, config):
+        self.batches.append((len(contents), config["task_type"]))
+        return SimpleNamespace(embeddings=[SimpleNamespace(values=[3.0, 4.0]) for _ in contents])
+
+
+def test_gemini_embeddings_are_batched_normalised_and_not_reranked():
+    api = _FakeGemini()
+    cache = str(get_settings().model_cache_dir)
+    embedder = embeddings.GeminiEmbedder(api, "gemini-embedding-001", cache)
+    vectors = embedder.dense(["x"] * 120)
+    assert len(vectors) == 120 and vectors[0] == [0.6, 0.8]
+    assert [size for size, _ in api.batches] == [50, 50, 20]
+    embedder.dense_query("q")
+    assert api.batches[-1] == (1, "RETRIEVAL_QUERY")
+    scores = embedder.rerank("q", ["a", "b"])
+    assert scores[0] > scores[1] and scores[0] < get_settings().min_rerank_score

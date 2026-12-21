@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 
 from .config import get_settings
 from .ingestion.worker import Worker
+from .llm import LLMError
 from .routers import (
     analysis,
     auth,
@@ -64,6 +65,10 @@ def create_app() -> FastAPI:
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         return response
+
+    @app.exception_handler(LLMError)
+    async def model_unavailable(_request, exc: LLMError):
+        return JSONResponse({"detail": str(exc)}, status_code=503)
 
     @app.get("/health")
     def health():

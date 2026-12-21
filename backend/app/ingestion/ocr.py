@@ -14,7 +14,17 @@ from .layout import Block
 def _engine():
     from rapidocr import RapidOCR  # slow to import; only needed for scanned PDFs
 
-    return RapidOCR(params={"Global.log_level": "warning"})
+    return RapidOCR(
+        params={
+            "Global.log_level": "warning",
+            # Memory: find text on a smaller copy of the page (recognition still reads the
+            # full image), one line at a time, without the upside-down line classifier.
+            "Det.limit_type": "max",
+            "Det.limit_side_len": 960,
+            "Rec.rec_batch_num": 1,
+            "Global.use_cls": False,
+        }
+    )
 
 
 def ocr_blocks(image: np.ndarray) -> list[Block]:

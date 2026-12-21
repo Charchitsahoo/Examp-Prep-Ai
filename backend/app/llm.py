@@ -2,6 +2,7 @@
 
 import logging
 import time
+from functools import lru_cache
 from typing import Protocol, TypeVar
 
 from pydantic import BaseModel, ValidationError
@@ -84,12 +85,17 @@ def get_llm() -> LLM:
     key = settings.gemini_api_key.get_secret_value() if settings.gemini_api_key else ""
     if not key:
         raise LLMError("Add GEMINI_API_KEY to backend/.env, restart, then run extraction again.")
+    return GeminiLLM(gemini_client(key), [settings.gemini_model, settings.gemini_fallback_model])
+
+
+@lru_cache(maxsize=1)
+def gemini_client(key: str):
+    """One client for the whole process."""
     from google import genai
     from google.genai import types
 
-    # This class does the retrying, so turn off the SDK's own retries.
+    # Callers do the retrying, so turn off the SDK's own retries.
     options = types.HttpOptions(
         timeout=TIMEOUT_SECONDS * 1000, retry_options=types.HttpRetryOptions(attempts=1)
     )
-    client = genai.Client(api_key=key, http_options=options)
-    return GeminiLLM(client, [settings.gemini_model, settings.gemini_fallback_model])
+    return genai.Client(api_key=key, http_options=options)

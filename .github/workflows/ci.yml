@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, render-low-memory]
 
 permissions:
   contents: read
@@ -113,4 +113,20 @@ jobs:
         run: docker stats --no-stream
       - if: failure()
         run: docker compose logs --tail 200
+
+  memory-512mb:
+    # The limit of Render's free plan.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: pip install httpx pymupdf
+      - run: docker build -t examprep-backend backend
+      - run: python deploy/memcheck.py examprep-backend gemini
+      - name: For comparison, with local search models
+        if: always()
+        continue-on-error: true
+        run: python deploy/memcheck.py examprep-backend local
 
