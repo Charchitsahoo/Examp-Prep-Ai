@@ -11,6 +11,9 @@ services:
     envVars:
       - key: EMBEDDING_PROVIDER
         value: gemini
+      # No scanned PDFs: OCR is slow and needs the most memory.
+      - key: MAX_OCR_PAGES
+        value: "0"
       - key: SECRET_KEY
         generateValue: true
       - key: COOKIE_SECURE

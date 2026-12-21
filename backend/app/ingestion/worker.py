@@ -166,6 +166,11 @@ def _process(db: Session, document_id: str) -> None:
     parsed = parse_pdf(content, get_settings().max_ocr_pages)
     full_text = "\n".join(p.text for p in parsed.pages)
     if not full_text.strip():
+        if get_settings().max_ocr_pages == 0:
+            raise NoTextError(
+                "No text found. Scanned PDFs are not supported on this server; "
+                "upload a PDF with selectable text."
+            )
         raise NoTextError("No text could be extracted from this PDF, even with OCR.")
 
     # Re-read: the user may have changed or deleted the document meanwhile.

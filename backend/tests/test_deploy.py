@@ -2,6 +2,8 @@
 
 from types import SimpleNamespace
 
+import pymupdf
+import pytest
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
@@ -85,3 +87,19 @@ def test_gemini_embeddings_are_batched_normalised_and_not_reranked():
     assert api.batches[-1] == (1, "RETRIEVAL_QUERY")
     scores = embedder.rerank("q", ["a", "b"])
     assert scores[0] > scores[1] and scores[0] < get_settings().min_rerank_score
+
+
+def test_scanned_pdfs_can_be_turned_off(client, monkeypatch):
+    monkeypatch.setattr(get_settings(), "max_ocr_pages", 0)
+    monkeypatch.setattr(ocr, "_engine", lambda: pytest.fail("OCR must not load"))
+    with pymupdf.open() as text, pymupdf.open() as scan:
+        page = text.new_page()
+        page.insert_text((50, 80), "Hashing", fontsize=20)
+        scan.new_page().insert_image(page.rect, stream=page.get_pixmap(dpi=100).tobytes("png"))
+        content = scan.tobytes(deflate=True)
+    upload(client, content)
+    while worker.run_next_job():
+        pass
+    document = client.get("/documents").json()[0]
+    assert document["status"] == "failed"
+    assert "Scanned PDFs are not supported" in document["error"]

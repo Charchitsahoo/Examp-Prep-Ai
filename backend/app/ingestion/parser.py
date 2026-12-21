@@ -95,7 +95,11 @@ def parse_pdf(content: bytes, max_ocr_pages: int) -> ParsedDocument:
 
     if failed:
         result.warnings.append(f"Could not read page(s) {', '.join(map(str, failed))}.")
-    if skipped:
+    if skipped and max_ocr_pages == 0:
+        result.warnings.append(
+            f"Scanned pages are not read on this server; {len(skipped)} page(s) were skipped."
+        )
+    elif skipped:
         result.warnings.append(
             f"OCR limit of {max_ocr_pages} pages reached; {len(skipped)} page(s) were skipped."
         )
