@@ -28,7 +28,8 @@ SYSTEM = (
 TASKS = {
     DocType.syllabus: (
         "Extract every course with its subject code, learning objectives, units, topics and "
-        "subtopics."
+        "subtopics. Each topic is one concept: when a line lists several concepts separated by "
+        "commas or dashes, return each as its own topic, keeping the wording."
     ),
     DocType.question_paper: (
         "Extract every exam question in order, with its sub-questions as parts. Do not include "
