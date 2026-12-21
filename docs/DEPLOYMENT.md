@@ -48,3 +48,25 @@ cd backend; .venv\Scripts\python -m eval.run
 
 `--offline` measures retrieval only, without calling Gemini. The results of the last full run
 are in [backend/eval/RESULTS.md](../backend/eval/RESULTS.md).
+
+## Render free plan (512 MB)
+
+Docker web service, root directory `backend`, health check path `/health`. Environment:
+
+```
+EMBEDDING_PROVIDER=gemini
+DATABASE_URL=<Neon connection string>
+SECRET_KEY=<32+ random characters>
+GEMINI_API_KEY=<your key>
+COOKIE_SECURE=true
+ALLOWED_ORIGINS=<your Vercel address>
+DOCS_ENABLED=false
+QDRANT_URL=<a free Qdrant Cloud cluster, recommended>
+QDRANT_API_KEY=<its key>
+```
+
+- The CI job `memory-512mb` reads a 10-page scan under a 512 MB limit. The margin is small.
+- Document text is sent to Gemini for embeddings, and counts against its free quota.
+- The disk is wiped whenever the service restarts or wakes from sleep: uploaded PDF files are
+  lost, and without `QDRANT_URL` the search index too.
+
