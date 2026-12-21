@@ -17,8 +17,6 @@ services:
         value: "true"
       - key: DOCS_ENABLED
         value: "false"
-      - key: REGISTRATION_OPEN
-        value: "true"
       - key: DATABASE_URL
         sync: false
       - key: GEMINI_API_KEY
