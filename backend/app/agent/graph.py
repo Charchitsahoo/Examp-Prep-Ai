@@ -26,6 +26,8 @@ NOTHING = (
 class Plan(BaseModel):
     tools: list[str] = Field(description="Names of the tools needed, in order")
     search_query: str = Field(description="Standalone search query for the request")
+    days: int | None = Field(None, description="Days until the exam, if the student said")
+    hours_per_day: float | None = Field(None, description="Daily study hours, if stated")
 
 
 class Answer(BaseModel):
@@ -60,6 +62,13 @@ def keyword_plan(question: str) -> list[str]:
         (r"weightage|marks|distribution", "marks_distribution_analyzer"),
         (r"syllabus|units?\b", "syllabus_analyzer"),
     )
+    rules += (
+        (r"plan|schedule|timetable|\bdays?\b", "study_plan_generator"),
+        (
+            r"generate|practice|expected questions|important questions",
+            "important_question_generator",
+        ),
+    )
     chosen = [tool for pattern, tool in rules if re.search(pattern, text)]
     return [*chosen, "knowledge_retriever"][:MAX_TOOLS]
 
@@ -83,6 +92,8 @@ def plan(state: AgentState) -> dict:
     return {
         "pending": chosen or ["knowledge_retriever"],
         "search_query": result.search_query.strip()[:500] or question,
+        "days": result.days,
+        "hours": result.hours_per_day,
     }
 
 
@@ -91,6 +102,7 @@ def _tool_node(name: str, ctx: Context):
 
     def run(state: AgentState) -> dict:
         update = {"pending": state["pending"][1:], "used": [name]}
+        ctx.days, ctx.hours = state.get("days"), state.get("hours")
         try:
             findings = function(ctx, state["search_query"])
         except Exception:
@@ -154,7 +166,10 @@ def verify(state: AgentState) -> dict:
             out += f"[{cited.index(marker) + 1}]"
         return out
 
-    text = MARKER.sub(renumber, state["answer"]).strip()
+    raw = state["answer"]
+    if "\n" not in raw:  # some replies spell line breaks out as backslash-n
+        raw = raw.replace("\\n", "\n")
+    text = MARKER.sub(renumber, raw).strip()
     if not text:  # the model declined without explaining
         return {"answer": NOTHING, "citations": [], "insufficient": True, "feedback": ""}
     uncited = sources and not cited and not state.get("insufficient")

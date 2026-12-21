@@ -4,6 +4,7 @@ import { BarChart3 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AnalysisView } from "@/components/analysis-view";
+import { PracticeQuestions } from "@/components/practice-questions";
 import {
   Card,
   EmptyState,
@@ -66,6 +67,7 @@ function SubjectAnalysis({ subjectId }: { subjectId: string }) {
         </ul>
       )}
       {result && <AnalysisView result={result} />}
+      {result && <PracticeQuestions subjectId={subjectId} topics={result.topics} />}
       {!result && !pending && (
         <Card className="mt-4">
           <EmptyState icon={BarChart3} title="No analysis yet">

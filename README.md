@@ -6,9 +6,9 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and phase plan.
 
 ## Status
 
-**Phase 6 of 9:** accounts, PDF library, background text extraction with OCR fallback, automatic
+**Phase 7 of 9:** accounts, PDF library, background text extraction with OCR fallback, automatic
 classification, syllabus and question extraction, topic analysis and a study assistant that cites
-file and page.
+file and page, plus a study planner and practice questions.
 
 Extraction, topic matching and the assistant use Google Gemini: add `GEMINI_API_KEY` to
 `backend/.env`. The text of your syllabi and question papers, and the passages and questions used

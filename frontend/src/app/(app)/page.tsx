@@ -13,7 +13,12 @@ export default function DashboardPage() {
     { label: "Uploaded PDFs", value: data.total_documents, icon: FileStack },
     { label: "Analysed question papers", value: data.question_papers, icon: FileText },
     { label: "Subjects", value: data.subjects, icon: BookOpen },
-    { label: "Preparation progress", value: "—", icon: TrendingUp, note: "Needs a study plan" },
+    {
+      label: "Preparation progress",
+      value: data.progress_percent === null ? "—" : `${data.progress_percent}%`,
+      icon: TrendingUp,
+      note: data.progress_percent === null ? "Needs a study plan" : "Topics marked done",
+    },
   ];
 
   return (
