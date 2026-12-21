@@ -1,0 +1,61 @@
+"""Behaviour that matters once the app is public."""
+
+from sqlalchemy.orm import Session
+
+from app.config import Settings, get_settings
+from app.db import get_engine
+from app.ingestion import ocr, worker
+from app.models import AnalysisRun
+
+from .conftest import pdf_bytes
+from .test_documents import upload
+
+
+def test_neon_style_addresses_use_the_installed_driver():
+    for scheme in ("postgres", "postgresql"):
+        url = Settings(database_url=f"{scheme}://u:p@host/db?sslmode=require", secret_key="x")
+        assert url.database_url == "postgresql+psycopg://u:p@host/db?sslmode=require"
+
+
+def test_registration_can_be_closed(client, make_client, monkeypatch):
+    monkeypatch.setattr(get_settings(), "registration_open", False)
+    body = {"email": "new@example.com", "password": "long-enough-1", "name": "New"}
+    response = client.post("/auth/register", json=body)
+    assert response.status_code == 403
+
+
+def test_expensive_requests_are_limited_per_user(client, make_client):
+    codes = [client.post("/chat", json={"message": "hi"}).status_code for _ in range(31)]
+    assert codes[-1] == 429
+    assert set(codes[:-1]) == {200}
+    assert make_client("eve@example.com").post("/chat", json={"message": "hi"}).status_code == 200
+
+
+def test_only_the_configured_origin_may_change_data(client, monkeypatch):
+    monkeypatch.setattr(get_settings(), "allowed_origins", "https://mine.vercel.app/")
+    subject = {"name": "DSA"}
+    wrong = client.post("/subjects", json=subject, headers={"Origin": "https://evil.example"})
+    assert wrong.status_code == 403
+    right = client.post("/subjects", json=subject, headers={"Origin": "https://mine.vercel.app"})
+    assert right.status_code == 201
+
+
+def test_queued_work_wakes_the_worker(client):
+    worker.wake.clear()
+    upload(client, pdf_bytes("Hashing"))
+    assert worker.wake.is_set()
+
+
+def test_reading_does_not_wake_the_worker(client):
+    worker.wake.clear()
+    assert client.get("/documents").status_code == 200
+    with Session(get_engine()) as db:
+        db.query(AnalysisRun).all()
+        db.commit()
+    assert not worker.wake.is_set()
+
+
+def test_ocr_engine_can_be_released():
+    ocr._engine.cache_clear()
+    ocr.release()
+    assert ocr._engine.cache_info().currsize == 0

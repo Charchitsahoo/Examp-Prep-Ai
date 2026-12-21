@@ -1,7 +1,8 @@
+import re
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import SecretStr
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .analysis.stats import Weights
@@ -22,6 +23,13 @@ class Settings(BaseSettings):
     max_pdf_pages: int = 500
     max_ocr_pages: int = 100
     worker_enabled: bool = True
+    # The worker is woken when work is queued; this is only a fallback check. It is long
+    # so that a serverless database such as Neon can sleep.
+    worker_idle_seconds: float = 900
+    registration_open: bool = True
+    # Comma-separated sites allowed to change data, e.g. https://my-app.vercel.app
+    allowed_origins: str = ""
+    docs_enabled: bool = True
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.5-flash-lite"
     gemini_fallback_model: str = "gemini-3.6-flash"
@@ -40,6 +48,12 @@ class Settings(BaseSettings):
     min_topic_similarity: float = 0.62
     # Priority score weights, e.g. PRIORITY_WEIGHTS='{"frequency":0.5,"marks":0.5}'
     priority_weights: Weights = Weights()
+
+    @field_validator("database_url")
+    @classmethod
+    def _use_installed_driver(cls, url: str) -> str:
+        # Neon and others give postgresql://, which would need a different driver.
+        return re.sub(r"^postgres(ql)?://", "postgresql+psycopg://", url)
 
 
 @lru_cache

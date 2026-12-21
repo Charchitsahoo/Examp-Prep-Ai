@@ -122,7 +122,7 @@ def test_interrupted_job_is_retried_then_abandoned(client):
 
 def test_background_thread_processes_uploads(client):
     upload(client)
-    thread = worker.Worker(poll_seconds=0.05)
+    thread = worker.Worker(idle_seconds=0.05)
     thread.start()
     try:
         for _ in range(100):

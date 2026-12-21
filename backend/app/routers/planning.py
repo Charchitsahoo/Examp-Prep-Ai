@@ -10,6 +10,7 @@ from ..models import StudentProgress, StudyPlan, Subject, User
 from ..planning.questions import MAX_TOPICS, QuestionKind, important_questions, pick_topics
 from ..planning.scheduler import MAX_DAYS
 from ..planning.service import latest_analysis, schedule, topic_list
+from ..ratelimit import GENERATE
 from ..security import current_user
 from .subjects import owned_subject
 
@@ -116,7 +117,7 @@ def update_progress(
     return _view(db, user, subject)
 
 
-@router.post("/subjects/{subject_id}/important-questions")
+@router.post("/subjects/{subject_id}/important-questions", dependencies=[GENERATE])
 def questions(
     subject_id: str,
     body: QuestionsIn,

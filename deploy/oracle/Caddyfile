@@ -1,0 +1,12 @@
+# With a host name in SITE_ADDRESS, Caddy obtains and renews the HTTPS certificate itself.
+{$SITE_ADDRESS} {
+	request_body {
+		max_size 27MB
+	}
+	encode gzip
+	reverse_proxy backend:8000 {
+		transport http {
+			response_header_timeout 300s
+		}
+	}
+}

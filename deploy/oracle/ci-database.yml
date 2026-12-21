@@ -1,0 +1,15 @@
+# CI only: stands in for Neon.
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_PASSWORD: ci
+      POSTGRES_DB: examprep
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "examprep"]
+      interval: 5s
+      retries: 20
+  backend:
+    depends_on:
+      postgres:
+        condition: service_healthy

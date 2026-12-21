@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from ..analysis.service import fingerprint, load_records, load_topics
 from ..db import get_db
 from ..models import AnalysisRun, ExtractionStatus, User
+from ..ratelimit import GENERATE
 from ..security import current_user
 from .subjects import owned_subject
 
@@ -55,7 +56,12 @@ def get_analysis(
     return _view(db, user, owned_subject(db, user, subject_id))
 
 
-@router.post("/subjects/{subject_id}/analysis", response_model=AnalysisOut, status_code=202)
+@router.post(
+    "/subjects/{subject_id}/analysis",
+    response_model=AnalysisOut,
+    status_code=202,
+    dependencies=[GENERATE],
+)
 def start_analysis(
     subject_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)
 ):

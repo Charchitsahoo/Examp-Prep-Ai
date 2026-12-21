@@ -6,7 +6,7 @@ Assumes a single API process (startup re-queues jobs left "running" by a crash).
 import logging
 import threading
 
-from sqlalchemy import delete, or_, select, update
+from sqlalchemy import delete, event, or_, select, update
 from sqlalchemy.orm import Session
 
 from .. import llm
@@ -34,6 +34,20 @@ from .parser import parse_pdf
 log = logging.getLogger(__name__)
 MAX_ATTEMPTS = 3
 ACTIVE = (JobStatus.queued, JobStatus.running)
+# Set when work is committed, so the worker need not keep asking the database.
+wake = threading.Event()
+
+
+@event.listens_for(Session, "after_flush")
+def _note_new_work(session, _context):
+    if any(isinstance(item, ProcessingJob | AnalysisRun) for item in session.new):
+        session.info["has_work"] = True
+
+
+@event.listens_for(Session, "after_commit")
+def _wake_worker(session):
+    if session.info.pop("has_work", False):
+        wake.set()
 
 
 class NoTextError(Exception):
@@ -272,8 +286,8 @@ def run_next_job() -> bool:
 
 
 class Worker:
-    def __init__(self, poll_seconds: float = 1.0):
-        self._poll = poll_seconds
+    def __init__(self, idle_seconds: float):
+        self._idle = idle_seconds
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="ingestion-worker", daemon=True)
 
@@ -283,14 +297,18 @@ class Worker:
 
     def stop(self) -> None:
         self._stop.set()
+        wake.set()
         self._thread.join(timeout=10)
 
     def _run(self) -> None:
         while not self._stop.is_set():
+            # Cleared before looking, so work queued meanwhile is not missed.
+            wake.clear()
             try:
                 busy = run_next_job()
+                wait = self._idle
             except Exception:
                 log.exception("worker loop error")
-                busy = False
+                busy, wait = False, 30  # probably the database; try again soon
             if not busy:
-                self._stop.wait(self._poll)
+                wake.wait(wait)

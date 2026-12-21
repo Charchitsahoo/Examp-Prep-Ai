@@ -9,6 +9,7 @@ from ..agent.graph import run_agent
 from ..agent.state import Context
 from ..db import get_db
 from ..models import ChatMessage, User, utcnow
+from ..ratelimit import ASK
 from ..security import current_user
 from .subjects import owned_subject
 
@@ -78,7 +79,7 @@ def clear(
     db.commit()
 
 
-@router.post("", response_model=MessageOut)
+@router.post("", response_model=MessageOut, dependencies=[ASK])
 def chat(body: ChatIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     _check(db, user, body.subject_id)
     previous = db.scalars(

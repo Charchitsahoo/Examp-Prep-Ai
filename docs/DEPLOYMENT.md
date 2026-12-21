@@ -1,5 +1,7 @@
 # Deployment
 
+For a free Oracle Cloud VM with Neon and Vercel, see [ORACLE.md](ORACLE.md).
+
 The compose file runs the web app, the API with its document worker, PostgreSQL and Qdrant.
 Only the web app is exposed; it proxies `/api` to the backend.
 
@@ -25,9 +27,8 @@ bash deploy/smoke.sh
 ## Before putting it on the internet
 
 - Serve it over HTTPS through a reverse proxy and set `COOKIE_SECURE=true`.
-- **Add rate limiting at the proxy.** The app has none: sign-in can be guessed at, and every
-  chat, question or mock test request spends your Gemini quota.
-- **Registration is open** to anyone who can reach the site. Restrict access if it is private.
+- The app limits failed sign-ins and expensive requests per user, counted in memory.
+- **Registration is open** until you set `REGISTRATION_OPEN=false`.
 - Run exactly one backend container. The background worker lives inside it.
 - Back up the `postgres-data` and `backend-data` volumes. Qdrant can be rebuilt by
   reprocessing documents.

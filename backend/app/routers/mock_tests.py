@@ -12,6 +12,7 @@ from ..mock import tests
 from ..mock.blueprint import MAX_QUESTIONS, Section
 from ..mock.service import MockError, mark, write_paper
 from ..models import MockStatus, MockTest, MockTestQuestion, StudentAnswer, User, utcnow
+from ..ratelimit import GENERATE
 from ..security import current_user
 from .subjects import owned_subject
 
@@ -138,7 +139,7 @@ def list_tests(
     return [_summary(t) for t in db.scalars(query.order_by(MockTest.created_at.desc()))]
 
 
-@router.post("/generate", response_model=TestOut, status_code=201)
+@router.post("/generate", response_model=TestOut, status_code=201, dependencies=[GENERATE])
 def generate(body: TestIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     subject = owned_subject(db, user, body.subject_id)
     topics, warnings = tests.topics_for_test(db, user.id, subject, body.topic_ids)
@@ -197,7 +198,7 @@ def remove(test_id: str, user: User = Depends(current_user), db: Session = Depen
     db.commit()
 
 
-@router.post("/{test_id}/submit", response_model=ResultsOut)
+@router.post("/{test_id}/submit", response_model=ResultsOut, dependencies=[GENERATE])
 def submit(
     test_id: str,
     body: SubmitIn,

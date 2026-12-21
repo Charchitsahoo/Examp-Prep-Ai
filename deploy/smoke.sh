@@ -6,8 +6,30 @@ BASE=${BASE:-http://localhost:3000/api}
 work=$(mktemp -d)
 curl() { command curl -sS --fail-with-body -b "$work/jar" -c "$work/jar" -H 'X-Requested-With: smoke' "$@"; }
 
+login() {
+  curl -H 'Content-Type: application/json' -o /dev/null "$BASE/auth/login" \
+    -d "{\"email\":\"smoke@example.com\",\"password\":\"$SMOKE_PASSWORD\"}"
+}
+search() {
+  result=$(curl -H 'Content-Type: application/json' "$BASE/search" -d '{"query":"how are hash collisions resolved"}')
+  echo "$result"
+  grep -qi 'chaining' <<<"$result"
+}
+SMOKE_PASSWORD=${SMOKE_PASSWORD:-$(date +%s%N)}
+
 for _ in $(seq 1 60); do curl "$BASE/health" >/dev/null 2>&1 && break; sleep 2; done
 curl "$BASE/health"; echo
+
+if [ "${1:-}" = "verify" ]; then
+  login
+  search
+  curl "$BASE/documents" | grep -q '"index_status":"done"'
+  # The stored file itself must still be downloadable.
+  id=$(curl "$BASE/documents" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+  curl "$BASE/documents/$id/file" | head -c 5 | grep -q '%PDF-'
+  echo "Data survived."
+  exit 0
+fi
 
 # An image-only page, so that OCR has to run inside the container.
 docker compose exec -T backend python - >"$work/scan.pdf" <<'PY'
@@ -22,7 +44,7 @@ with pymupdf.open() as text, pymupdf.open() as scan:
 PY
 
 curl -H 'Content-Type: application/json' -o /dev/null "$BASE/auth/register" \
-  -d "{\"email\":\"smoke@example.com\",\"password\":\"$(date +%s%N)\",\"name\":\"Smoke\"}"
+  -d "{\"email\":\"smoke@example.com\",\"password\":\"$SMOKE_PASSWORD\",\"name\":\"Smoke\"}"
 curl -o /dev/null "$BASE/documents/upload" \
   -F "file=@$work/scan.pdf;type=application/pdf" -F doc_type=study_material
 
@@ -36,7 +58,5 @@ for _ in $(seq 1 120); do
   sleep 5
 done
 
-result=$(curl -H 'Content-Type: application/json' "$BASE/search" -d '{"query":"how are hash collisions resolved"}')
-echo "$result"
-grep -qi 'chaining' <<<"$result"
+search
 echo "Smoke test passed."

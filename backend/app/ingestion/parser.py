@@ -7,7 +7,7 @@ import numpy as np
 import pymupdf
 
 from .layout import Block, reading_order
-from .ocr import ocr_blocks
+from .ocr import ocr_blocks, release
 from .pdf_lock import PDF_LOCK
 
 log = logging.getLogger(__name__)
@@ -85,6 +85,8 @@ def parse_pdf(content: bytes, max_ocr_pages: int) -> ParsedDocument:
     finally:
         with PDF_LOCK:
             pdf.close()
+        if ocr_count:
+            release()
 
     if failed:
         result.warnings.append(f"Could not read page(s) {', '.join(map(str, failed))}.")

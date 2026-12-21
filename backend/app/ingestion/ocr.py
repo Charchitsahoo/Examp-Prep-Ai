@@ -1,5 +1,8 @@
 """OCR for scanned pages, using models bundled with the rapidocr package."""
 
+import ctypes
+import gc
+import sys
 from functools import lru_cache
 
 import numpy as np
@@ -25,3 +28,11 @@ def ocr_blocks(image: np.ndarray) -> list[Block]:
             Block(float(xs.min()), float(ys.min()), float(xs.max()), float(ys.max()), text)
         )
     return blocks
+
+
+def release() -> None:
+    """Drop the OCR models once a document is read, and give the memory back."""
+    _engine.cache_clear()
+    gc.collect()
+    if sys.platform.startswith("linux"):
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
