@@ -1,0 +1,27 @@
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=BACKEND_DIR / ".env", extra="ignore")
+
+    database_url: str = f"sqlite:///{(BACKEND_DIR / 'data' / 'examprep.db').as_posix()}"
+    storage_dir: Path = BACKEND_DIR / "data" / "uploads"
+    # No default: the app must not start with a guessable signing key.
+    secret_key: str
+    token_ttl_minutes: int = 60 * 24
+    cookie_secure: bool = False
+    max_upload_mb: int = 25
+    max_pdf_pages: int = 500
+
+
+@lru_cache
+def get_settings() -> Settings:
+    settings = Settings()
+    if len(settings.secret_key) < 32:
+        raise RuntimeError("SECRET_KEY must be at least 32 characters")
+    return settings
