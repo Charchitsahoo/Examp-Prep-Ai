@@ -55,7 +55,7 @@ Docker web service, root directory `backend`, health check path `/health`. Envir
 
 ```
 EMBEDDING_PROVIDER=gemini
-MAX_OCR_PAGES=0
+MAX_OCR_PAGES=20
 DATABASE_URL=<Neon connection string>
 SECRET_KEY=<32+ random characters>
 GEMINI_API_KEY=<your key>
@@ -64,8 +64,8 @@ ALLOWED_ORIGINS=<your Vercel address>
 DOCS_ENABLED=false
 ```
 
-- Scanned PDFs are turned off (`MAX_OCR_PAGES=0`). The CI job `memory-512mb` shows one can
-  be read within 512 MB, but with little margin.
+- Up to 20 scanned pages are read per document (`0` turns scan reading off). The CI job
+  `memory-512mb` reads a 10-page scan within 512 MB, with little margin.
 - Document text is sent to Gemini for embeddings, and counts against its free quota.
 - The disk is wiped whenever the service restarts or wakes from sleep: uploaded PDF files are
   lost. The search index is in Neon and survives.
