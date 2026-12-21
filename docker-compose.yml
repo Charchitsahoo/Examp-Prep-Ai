@@ -2,7 +2,7 @@ name: examprep
 
 services:
   postgres:
-    image: postgres:17
+    image: pgvector/pgvector:pg17
     restart: unless-stopped
     environment:
       POSTGRES_DB: examprep
@@ -14,24 +14,15 @@ services:
       interval: 5s
       retries: 20
 
-  qdrant:
-    image: qdrant/qdrant:v1.20.1
-    restart: unless-stopped
-    volumes:
-      - qdrant-data:/qdrant/storage
-
   backend:
     build: ./backend
     restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
-      qdrant:
-        condition: service_started
     environment:
       SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env}
       DATABASE_URL: postgresql+psycopg://postgres:${POSTGRES_PASSWORD}@postgres:5432/examprep
-      QDRANT_URL: http://qdrant:6333
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
     volumes:
@@ -53,5 +44,4 @@ services:
 
 volumes:
   postgres-data:
-  qdrant-data:
   backend-data:

@@ -12,7 +12,6 @@ from app.config import get_settings  # noqa: E402
 from app.db import Base, get_engine  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.rag import indexer, retriever  # noqa: E402
-from app.rag.store import get_store  # noqa: E402
 from app.routers import auth  # noqa: E402
 
 from .fakes import FakeEmbedder  # noqa: E402
@@ -31,15 +30,12 @@ def app(tmp_path, monkeypatch):
     monkeypatch.setenv("WORKER_ENABLED", "false")
     # Never call the real model from tests, whatever is in .env.
     monkeypatch.setenv("GEMINI_API_KEY", "")
-    monkeypatch.setenv("QDRANT_PATH", ":memory:")
-    monkeypatch.setenv("QDRANT_URL", "")
     # Word-overlap stand-in, so tests need no model downloads.
     embedder = FakeEmbedder()
     for module in (indexer, retriever, analysis_service):
         monkeypatch.setattr(module, "get_embedder", lambda: embedder)
     monkeypatch.setenv("MIN_RERANK_SCORE", "0.5")
     monkeypatch.setenv("MIN_SIMILARITY", "0.6")
-    get_store.cache_clear()
     get_settings.cache_clear()
     get_engine.cache_clear()
     auth._failures.clear()

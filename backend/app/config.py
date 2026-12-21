@@ -34,10 +34,6 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.5-flash-lite"
     gemini_fallback_model: str = "gemini-3.6-flash"
-    # Vector search. Without QDRANT_URL an embedded on-disk store is used.
-    qdrant_url: str | None = None
-    qdrant_api_key: SecretStr | None = None
-    qdrant_path: str = str(BACKEND_DIR / "data" / "qdrant")
     model_cache_dir: Path = BACKEND_DIR / "data" / "models"
     # "gemini" computes embeddings through the API and skips the reranker, saving the
     # memory of two local models (for servers with 512 MB).

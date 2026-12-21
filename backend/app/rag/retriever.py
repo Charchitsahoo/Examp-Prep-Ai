@@ -11,7 +11,7 @@ from .. import llm
 from ..config import get_settings
 from ..models import DocType, Document, DocumentChunk
 from .embeddings import get_embedder
-from .store import get_store
+from .store import search
 
 log = logging.getLogger(__name__)
 
@@ -116,10 +116,11 @@ def retrieve(
     if rewrite:
         query = rewrite_query(query)
     embedder = get_embedder()
-    found = get_store().search(
+    found = search(
+        db,
         embedder.name,
         embedder.dense_query(query),
-        embedder.sparse_query(query),
+        query,
         user_id,
         list(documents),
         CANDIDATES,
@@ -158,7 +159,8 @@ def similar_questions(db: Session, user_id: str, question_id: str, limit: int = 
         return []
     documents = _allowed_documents(db, user_id, None, None, None)
     embedder = get_embedder()
-    found = get_store().search(
+    found = search(
+        db,
         embedder.name,
         embedder.dense([source.text])[0],
         None,

@@ -27,16 +27,6 @@ class FakeEmbedder:
     def dense_query(self, query):
         return self.dense([query])[0]
 
-    def sparse(self, texts):
-        result = []
-        for text in texts:
-            words = sorted(set(_words(text)))
-            result.append({"indices": words, "values": [1.0] * len(words)})
-        return result
-
-    def sparse_query(self, query):
-        return self.sparse([query])[0]
-
     def rerank(self, query, texts):
         wanted = set(_words(query))
         return [len(wanted & set(_words(t))) / max(len(wanted), 1) for t in texts]

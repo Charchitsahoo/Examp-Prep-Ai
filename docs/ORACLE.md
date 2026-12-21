@@ -1,8 +1,7 @@
 # Free deployment: Oracle Cloud, Neon and Vercel
 
 ```
-browser -> Vercel (web app, proxies /api) -> Caddy (HTTPS) -> FastAPI + worker -> Qdrant
-                                                                  |-> Neon, Gemini
+browser -> Vercel (web app, proxies /api) -> Caddy (HTTPS) -> FastAPI + worker -> Neon (pgvector), Gemini
 ```
 
 ## Read this first: limits of the free setup
@@ -39,7 +38,7 @@ sudo usermod -aG docker $USER && newgrp docker
 sudo iptables -I INPUT 6 -p tcp -m multiport --dports 80,443 -j ACCEPT
 sudo netfilter-persistent save
 
-sudo mkdir -p /opt/examprep/data/{uploads,qdrant,models,caddy} /opt/examprep/backups
+sudo mkdir -p /opt/examprep/data/{uploads,models,caddy} /opt/examprep/backups
 sudo chown -R 1000:1000 /opt/examprep/data/uploads /opt/examprep/data/models
 
 git clone https://github.com/Charchitsahoo/Examp-Prep-Ai.git ~/examprep && cd ~/examprep
@@ -84,11 +83,11 @@ sudo ./deploy/oracle/backup.sh
 scp -r ubuntu@YOUR-HOST:/opt/examprep/backups ./examprep-backups   # run on your own computer
 ```
 
-The script stops the app briefly and saves uploads, the search index and a database dump.
+The script stops the app briefly and saves uploads and a database dump (which holds the search index).
 For a nightly backup: `sudo crontab -e`, then
 `0 3 * * * /home/ubuntu/examprep/deploy/oracle/backup.sh`. Delete old folders now and then.
 
-Restore files and search index (the current ones are set aside, not deleted):
+Restore uploaded files (the current ones are set aside, not deleted):
 
 ```bash
 sudo ./deploy/oracle/restore.sh /opt/examprep/backups/FOLDER
@@ -105,7 +104,7 @@ docker run --rm -i postgres:18 pg_restore --no-owner -d "NEW-CONNECTION-STRING" 
 
 ```bash
 c="docker compose -f docker-compose.oracle.yml"
-$c ps                      # backend and qdrant should be "healthy"
+$c ps                      # backend should be "healthy"
 $c logs --tail 100 backend
 $c logs --tail 50 caddy    # certificate problems
 docker stats --no-stream   # memory
@@ -120,7 +119,7 @@ df -h /opt/examprep        # disk
 | "Origin not allowed" | `ALLOWED_ORIGINS` matches the address in the browser exactly |
 | Upload fails only through Vercel | Vercel's request limit; try a smaller file to confirm |
 | Document stuck or failed | Backend logs; use *Reprocess* in the Library |
-| Search finds nothing after a restore | *Reprocess* the documents to rebuild the index |
+| Search finds nothing after a restore | `DATABASE_URL` points at the restored database |
 
 ## ARM64 compatibility
 
@@ -129,7 +128,7 @@ is read and searched, the containers are recreated, and a backup is restored.
 
 | Component | ARM64 |
 |---|---|
-| `python:3.14-slim`, `caddy:2`, `qdrant/qdrant:v1.20.1` | Multi-architecture images |
+| `python:3.14-slim`, `caddy:2` | Multi-architecture images |
 | PyMuPDF, ONNX Runtime, RapidOCR/OpenCV, psycopg, FastEmbed | Install from pip; OCR needs `libgl1`, `libglib2.0-0`, `libgomp1` (already in the Dockerfile) |
 
 No architecture-specific code changes were needed.

@@ -78,8 +78,7 @@ class _FakeGemini:
 
 def test_gemini_embeddings_are_batched_normalised_and_not_reranked():
     api = _FakeGemini()
-    cache = str(get_settings().model_cache_dir)
-    embedder = embeddings.GeminiEmbedder(api, "gemini-embedding-001", cache)
+    embedder = embeddings.GeminiEmbedder(api, "gemini-embedding-001")
     vectors = embedder.dense(["x"] * 120)
     assert len(vectors) == 120 and vectors[0] == [0.6, 0.8]
     assert [size for size, _ in api.batches] == [50, 50, 20]

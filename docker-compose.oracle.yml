@@ -29,13 +29,9 @@ services:
   backend:
     build: ./backend
     restart: unless-stopped
-    depends_on:
-      qdrant:
-        condition: service_healthy
     environment:
       SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env}
       DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL to your Neon connection string}
-      QDRANT_URL: http://qdrant:6333
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
       REGISTRATION_OPEN: ${REGISTRATION_OPEN:-true}
@@ -51,22 +47,6 @@ services:
     mem_limit: ${BACKEND_MEMORY:-6g}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health')"]
-      interval: 10s
-      retries: 30
-    logging: *logging
-
-  qdrant:
-    image: qdrant/qdrant:v1.20.1
-    restart: unless-stopped
-    volumes:
-      - ${DATA_DIR:-/opt/examprep/data}/qdrant:/qdrant/storage
-    healthcheck:
-      # The image has no curl, so speak HTTP through bash.
-      test:
-        - CMD
-        - bash
-        - -c
-        - "exec 3<>/dev/tcp/127.0.0.1/6333 && printf 'GET /readyz HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"
       interval: 10s
       retries: 30
     logging: *logging

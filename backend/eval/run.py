@@ -26,8 +26,6 @@ def configure(folder: str, offline: bool) -> None:
     os.environ.update(
         DATABASE_URL=f"sqlite:///{Path(folder, 'eval.db').as_posix()}",
         STORAGE_DIR=str(Path(folder, "uploads")),
-        QDRANT_PATH=":memory:",
-        QDRANT_URL="",
         SECRET_KEY=secrets.token_hex(32),
         WORKER_ENABLED="false",
     )

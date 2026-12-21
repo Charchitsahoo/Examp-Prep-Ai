@@ -16,7 +16,6 @@ from ..models import (
 )
 from .chunking import Chunk, page_chunks, question_chunks, syllabus_chunks
 from .embeddings import get_embedder
-from .store import get_store
 
 
 def _build(db: Session, document: Document) -> list[Chunk]:
@@ -63,7 +62,6 @@ def index_document(db: Session, document_id: str) -> None:
     embedder = get_embedder()
     texts = [c.text for c in chunks]
     dense = embedder.dense(texts) if texts else []
-    sparse = embedder.sparse(texts) if texts else []
 
     document = db.get(Document, document_id, populate_existing=True)
     if document is None:
@@ -81,19 +79,8 @@ def index_document(db: Session, document_id: str) -> None:
             unit=c.unit,
             question_id=c.question_id,
             text=c.text,
+            embedding=vector,
         )
-        for position, (chunk_id, c) in enumerate(zip(ids, chunks, strict=True))
+        for position, (chunk_id, c, vector) in enumerate(zip(ids, chunks, dense, strict=True))
     )
-    payloads = [
-        {
-            "user_id": user_id,
-            "document_id": document_id,
-            "page": c.page,
-            "kind": c.kind,
-            "unit": c.unit,
-            "doc_type": document.doc_type.value,
-        }
-        for c in chunks
-    ]
-    get_store().replace_document(embedder.name, document_id, ids, dense, sparse, payloads)
     document.index_model = embedder.name
