@@ -31,6 +31,8 @@ export interface Doc {
   type_source: "none" | "auto" | "user";
   ocr_pages: number;
   error: string | null;
+  extraction_status: "none" | "queued" | "running" | "done" | "failed";
+  extraction_error: string | null;
   created_at: string;
 }
 
@@ -38,6 +40,38 @@ export interface Page {
   page_number: number;
   text: string;
   ocr_used: boolean;
+}
+
+export interface Question {
+  id: string;
+  parent_id: string | null;
+  number: string;
+  text: string;
+  marks: number | null;
+  section: string | null;
+  question_type: string;
+  page: number | null;
+  verified: boolean;
+}
+
+export interface Course {
+  id: string;
+  name: string;
+  code: string | null;
+  objectives: string[];
+  units: {
+    id: string;
+    number: string | null;
+    title: string;
+    marks: number | null;
+    topics: {
+      id: string;
+      name: string;
+      subtopics: string[];
+      page: number | null;
+      verified: boolean;
+    }[];
+  }[];
 }
 
 export interface Dashboard {

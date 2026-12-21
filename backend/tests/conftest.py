@@ -23,6 +23,8 @@ def app(tmp_path, monkeypatch):
     monkeypatch.setenv("MAX_UPLOAD_MB", "1")
     # Tests run jobs explicitly with run_next_job().
     monkeypatch.setenv("WORKER_ENABLED", "false")
+    # Never call the real model from tests, whatever is in .env.
+    monkeypatch.setenv("GEMINI_API_KEY", "")
     get_settings.cache_clear()
     get_engine.cache_clear()
     auth._failures.clear()

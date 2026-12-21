@@ -11,7 +11,7 @@ export default function DashboardPage() {
 
   const stats = data && [
     { label: "Uploaded PDFs", value: data.total_documents, icon: FileStack },
-    { label: "Question papers", value: data.question_papers, icon: FileText },
+    { label: "Analysed question papers", value: data.question_papers, icon: FileText },
     { label: "Subjects", value: data.subjects, icon: BookOpen },
     { label: "Preparation progress", value: "—", icon: TrendingUp, note: "Needs a study plan" },
   ];

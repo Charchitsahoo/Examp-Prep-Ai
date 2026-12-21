@@ -8,8 +8,20 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..db import get_db
+from ..extraction import service as extraction
 from ..ingestion.worker import enqueue
-from ..models import DocType, Document, DocumentPage, Subject, TypeSource, User, new_id
+from ..models import (
+    DocStatus,
+    DocType,
+    Document,
+    DocumentPage,
+    ExtractionStatus,
+    JobKind,
+    Subject,
+    TypeSource,
+    User,
+    new_id,
+)
 from ..schemas import DashboardOut, DocumentOut, DocumentPatch, PageOut
 from ..security import current_user
 from ..storage import document_path, read_pdf
@@ -123,11 +135,18 @@ def update_document(
         owned_subject(db, user, changes["subject_id"])
     if "doc_type" in changes and changes["doc_type"] is None:
         raise HTTPException(422, "doc_type cannot be empty")
+    previous_type = document.doc_type
     for field, value in changes.items():
         setattr(document, field, value)
     if "doc_type" in changes:
         unset = document.doc_type == DocType.unclassified
         document.type_source = TypeSource.none if unset else TypeSource.user
+    if document.doc_type != previous_type:
+        extraction.clear(db, document.id)
+        document.extraction_status = ExtractionStatus.none
+        document.extraction_error = None
+        if document.status == DocStatus.processed and document.doc_type in extraction.EXTRACTABLE:
+            enqueue(db, document, JobKind.extract)
     db.commit()
     return document
 
@@ -139,6 +158,21 @@ def process_document(
     """(Re)extract a document's text. Does nothing if it is already queued or running."""
     document = owned_document(db, user, document_id)
     enqueue(db, document)
+    db.commit()
+    return document
+
+
+@router.post("/documents/{document_id}/extract", response_model=DocumentOut, status_code=202)
+def extract_document(
+    document_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)
+):
+    """(Re)run syllabus or question extraction without re-reading the PDF."""
+    document = owned_document(db, user, document_id)
+    if document.status != DocStatus.processed:
+        raise HTTPException(409, "The document has not been processed yet")
+    if document.doc_type not in extraction.EXTRACTABLE:
+        raise HTTPException(409, "Only syllabi and question papers can be analysed")
+    enqueue(db, document, JobKind.extract)
     db.commit()
     return document
 
@@ -171,8 +205,13 @@ def dashboard(user: User = Depends(current_user), db: Session = Depends(get_db))
     count = select(func.count()).select_from(Document)
     return DashboardOut(
         total_documents=db.scalar(count.where(mine)),
-        # "Analyzed" counts arrive with Phase 3; until then this is uploaded papers.
-        question_papers=db.scalar(count.where(mine, Document.doc_type == DocType.question_paper)),
+        question_papers=db.scalar(
+            count.where(
+                mine,
+                Document.doc_type == DocType.question_paper,
+                Document.extraction_status == ExtractionStatus.done,
+            )
+        ),
         subjects=db.scalar(
             select(func.count()).select_from(Subject).where(Subject.user_id == user.id)
         ),
