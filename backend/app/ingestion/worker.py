@@ -9,13 +9,17 @@ import threading
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
+from .. import llm
 from ..config import get_settings
 from ..db import get_engine
+from ..extraction import service as extraction
 from ..models import (
     DocStatus,
     DocType,
     Document,
     DocumentPage,
+    ExtractionStatus,
+    JobKind,
     JobStatus,
     ProcessingJob,
     TypeSource,
@@ -33,18 +37,36 @@ class NoTextError(Exception):
     """A failure whose message is safe to show the user."""
 
 
-def enqueue(db: Session, document: Document) -> None:
-    """Queue a document unless a job is already waiting or running. Caller commits."""
+def enqueue(db: Session, document: Document, kind: JobKind = JobKind.parse) -> None:
+    """Queue work unless the same job is already waiting or running. Caller commits."""
     active = db.scalar(
         select(ProcessingJob.id).where(
-            ProcessingJob.document_id == document.id, ProcessingJob.status.in_(ACTIVE)
+            ProcessingJob.document_id == document.id,
+            ProcessingJob.kind == kind,
+            ProcessingJob.status.in_(ACTIVE),
         )
     )
     if active:
         return
-    document.status = DocStatus.uploaded
-    document.error = None
-    db.add(ProcessingJob(document_id=document.id))
+    if kind == JobKind.parse:
+        document.status = DocStatus.uploaded
+        document.error = None
+    else:
+        document.extraction_status = ExtractionStatus.queued
+        document.extraction_error = None
+    db.add(ProcessingJob(document_id=document.id, kind=kind))
+
+
+def _set_state(db: Session, document_id: str, kind: JobKind, failed: str | None = None) -> None:
+    """Mark a document's job as running, or as failed with a message."""
+    if kind == JobKind.parse:
+        values = {"status": DocStatus.failed if failed else DocStatus.processing}
+        if failed:
+            values["error"] = failed
+    else:
+        state = ExtractionStatus.failed if failed else ExtractionStatus.running
+        values = {"extraction_status": state, "extraction_error": failed}
+    db.execute(update(Document).where(Document.id == document_id).values(**values))
 
 
 def recover() -> None:
@@ -58,9 +80,8 @@ def recover() -> None:
             else:
                 # It has repeatedly taken the process down; stop retrying.
                 job.status = JobStatus.failed
-                document = db.get(Document, job.document_id)
-                document.status = DocStatus.failed
-                document.error = "Processing was interrupted repeatedly."
+                message = "Processing was interrupted repeatedly."
+                _set_state(db, job.document_id, job.kind, failed=message)
         db.flush()
         # Documents uploaded before processing existed have no job yet.
         without_job = select(Document).where(
@@ -69,6 +90,14 @@ def recover() -> None:
         )
         for document in db.scalars(without_job):
             enqueue(db, document)
+        # Likewise for documents parsed before extraction existed.
+        not_extracted = select(Document).where(
+            Document.status == DocStatus.processed,
+            Document.doc_type.in_(extraction.EXTRACTABLE),
+            Document.extraction_status == ExtractionStatus.none,
+        )
+        for document in db.scalars(not_extracted):
+            enqueue(db, document, JobKind.extract)
         db.commit()
 
 
@@ -89,7 +118,7 @@ def _claim(db: Session) -> ProcessingJob | None:
     if claimed.rowcount != 1:
         db.rollback()
         return None
-    db.get(Document, job.document_id).status = DocStatus.processing
+    _set_state(db, job.document_id, job.kind)
     db.commit()
     return job
 
@@ -129,6 +158,20 @@ def _process(db: Session, document_id: str) -> None:
     document.ocr_pages = sum(p.ocr_used for p in parsed.pages)
     document.error = " ".join(parsed.warnings)[:500] or None
     document.status = DocStatus.processed
+    # The text changed, so anything extracted from the old text is stale.
+    extraction.clear(db, document.id)
+    document.extraction_status = ExtractionStatus.none
+    document.extraction_error = None
+    if document.doc_type in extraction.EXTRACTABLE:
+        enqueue(db, document, JobKind.extract)
+
+
+def _extract(db: Session, document_id: str) -> None:
+    extraction.extract(db, document_id, llm.get_llm())
+    document = db.get(Document, document_id)
+    if document is not None:
+        done = document.doc_type in extraction.EXTRACTABLE
+        document.extraction_status = ExtractionStatus.done if done else ExtractionStatus.none
 
 
 def run_next_job() -> bool:
@@ -137,9 +180,9 @@ def run_next_job() -> bool:
         job = _claim(db)
         if job is None:
             return False
-        job_id, document_id = job.id, job.document_id
+        job_id, document_id, kind = job.id, job.document_id, job.kind
         try:
-            _process(db, document_id)
+            (_process if kind == JobKind.parse else _extract)(db, document_id)
             db.execute(
                 update(ProcessingJob)
                 .where(ProcessingJob.id == job_id)
@@ -148,20 +191,15 @@ def run_next_job() -> bool:
             db.commit()
         except Exception as exc:
             db.rollback()
-            log.exception("processing document %s failed", document_id)
-            message = (
-                str(exc) if isinstance(exc, NoTextError) else "The PDF could not be processed."
-            )
+            log.exception("%s of document %s failed", kind, document_id)
+            safe = isinstance(exc, NoTextError | llm.LLMError)
+            message = str(exc) if safe else "The PDF could not be processed."
             db.execute(
                 update(ProcessingJob)
                 .where(ProcessingJob.id == job_id)
                 .values(status=JobStatus.failed, error=f"{type(exc).__name__}: {exc}"[:1000])
             )
-            db.execute(
-                update(Document)
-                .where(Document.id == document_id)
-                .values(status=DocStatus.failed, error=message)
-            )
+            _set_state(db, document_id, kind, failed=message)
             db.commit()
     return True
 

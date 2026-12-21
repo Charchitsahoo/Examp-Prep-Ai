@@ -6,8 +6,10 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and phase plan.
 
 ## Status
 
-**Phase 2 of 9:** accounts, PDF library, background text extraction with OCR fallback, automatic
-classification. No question or syllabus analysis yet.
+**Phase 3 of 9:** accounts, PDF library, background text extraction with OCR fallback, automatic
+classification. Syllabus and
+question extraction uses Google Gemini: add `GEMINI_API_KEY` to `backend/.env`. The text of your
+syllabi and question papers is sent to Google. Topic analysis is not available yet.
 
 ## Run locally (Windows PowerShell)
 

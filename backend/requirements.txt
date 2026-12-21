@@ -12,3 +12,4 @@ PyMuPDF==2.3
 psycopg[binary]==3.3.10
 rapidocr==3.10.1
 onnxruntime==1.32.0
+google-genai==3.12.0

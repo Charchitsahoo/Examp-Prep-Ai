@@ -3,7 +3,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints
 
-from .models import DocStatus, DocType, TypeSource
+from .models import DocStatus, DocType, ExtractionStatus, TypeSource
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 SubjectName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
@@ -57,6 +57,8 @@ class DocumentOut(BaseModel):
     type_source: TypeSource
     ocr_pages: int
     error: str | None
+    extraction_status: ExtractionStatus
+    extraction_error: str | None
     created_at: datetime
 
 
@@ -66,6 +68,51 @@ class PageOut(BaseModel):
     page_number: int
     text: str
     ocr_used: bool
+
+
+class QuestionRecord(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    document_id: str
+    parent_id: str | None
+    number: str
+    text: str
+    marks: float | None
+    section: str | None
+    question_type: str
+    page: int | None
+    verified: bool
+    year: int | None = None
+    filename: str = ""
+
+
+class TopicRecord(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    name: str
+    subtopics: list[str]
+    page: int | None
+    verified: bool
+
+
+class UnitRecord(BaseModel):
+    id: str
+    number: str | None
+    title: str
+    marks: float | None
+    topics: list[TopicRecord]
+
+
+class CourseRecord(BaseModel):
+    id: str
+    document_id: str
+    filename: str
+    name: str
+    code: str | None
+    objectives: list[str]
+    units: list[UnitRecord]
 
 
 class DocumentPatch(BaseModel):

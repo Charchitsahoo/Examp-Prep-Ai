@@ -35,11 +35,19 @@ export default function LibraryPage() {
   const [dragging, setDragging] = useState(false);
   const [actionError, setActionError] = useState<string>();
 
-  const [viewing, setViewing] = useState<Doc>();
+  const [viewingId, setViewingId] = useState<string>();
+  // Looked up by id so the open viewer sees status changes.
+  const viewing = documents.data?.find((d) => d.id === viewingId);
   const busy = uploads.some((u) => !u.error);
 
   // Poll while the server is still working on something.
-  const pending = documents.data?.some((d) => d.status === "uploaded" || d.status === "processing");
+  const pending = documents.data?.some(
+    (d) =>
+      d.status === "uploaded" ||
+      d.status === "processing" ||
+      d.extraction_status === "queued" ||
+      d.extraction_status === "running",
+  );
   const { reload } = documents;
   useEffect(() => {
     if (!pending) return;
@@ -275,7 +283,7 @@ export default function LibraryPage() {
                   </td>
                   <td className="px-1.5 whitespace-nowrap">
                     <button
-                      onClick={() => setViewing(doc)}
+                      onClick={() => setViewingId(doc.id)}
                       disabled={doc.status !== "processed"}
                       aria-label={`View extracted text of ${doc.filename}`}
                       title="View extracted text"
@@ -307,7 +315,13 @@ export default function LibraryPage() {
         )}
       </Card>
 
-      {viewing && <PageViewer doc={viewing} onClose={() => setViewing(undefined)} />}
+      {viewing && (
+        <PageViewer
+          doc={viewing}
+          onClose={() => setViewingId(undefined)}
+          onAnalyse={() => run(() => api(`/documents/${viewing.id}/extract`, "POST"))}
+        />
+      )}
     </>
   );
 }

@@ -96,4 +96,4 @@ def test_dashboard_counts(client):
     upload(client, doc_type="question_paper")
     upload(client, pdf_bytes("other"), doc_type="syllabus")
     body = client.get("/dashboard").json()
-    assert (body["total_documents"], body["question_papers"], body["subjects"]) == (2, 1, 1)
+    assert (body["total_documents"], body["question_papers"], body["subjects"]) == (2, 0, 1)

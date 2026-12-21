@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_engine
 from app.ingestion import worker
-from app.models import DocumentPage, ProcessingJob
+from app.models import DocumentPage, JobKind, ProcessingJob
 
 from .conftest import pdf_bytes
 from .test_documents import upload
@@ -25,9 +25,9 @@ def only_document(client):
     return document
 
 
-def count(model):
+def count(model, *where):
     with Session(get_engine()) as db:
-        return db.scalar(select(func.count()).select_from(model))
+        return db.scalar(select(func.count()).select_from(model).where(*where))
 
 
 def test_upload_is_processed_and_classified(client):
@@ -65,7 +65,7 @@ def test_reprocess_replaces_pages_and_does_not_queue_twice(client):
     run_all()
     for _ in range(2):
         assert client.post(f"/documents/{doc['id']}/process").status_code == 202
-    assert count(ProcessingJob) == 2
+    assert count(ProcessingJob, ProcessingJob.kind == JobKind.parse) == 2
     run_all()
     assert count(DocumentPage) == 2
 

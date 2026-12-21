@@ -2,7 +2,7 @@ import enum
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy import JSON, DateTime, Enum, ForeignKey, Index, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base
@@ -39,6 +39,19 @@ class TypeSource(enum.StrEnum):
 
 
 class JobStatus(enum.StrEnum):
+    queued = "queued"
+    running = "running"
+    done = "done"
+    failed = "failed"
+
+
+class JobKind(enum.StrEnum):
+    parse = "parse"
+    extract = "extract"
+
+
+class ExtractionStatus(enum.StrEnum):
+    none = "none"  # not applicable or not started
     queued = "queued"
     running = "running"
     done = "done"
@@ -102,6 +115,12 @@ class Document(Timestamps, Base):
     ocr_pages: Mapped[int] = mapped_column(default=0, server_default="0")
     # Failure reason, or warnings when processing partly succeeded.
     error: Mapped[str | None] = mapped_column(String(500))
+    extraction_status: Mapped[ExtractionStatus] = mapped_column(
+        Enum(ExtractionStatus, native_enum=False, length=16),
+        default=ExtractionStatus.none,
+        server_default=ExtractionStatus.none.value,
+    )
+    extraction_error: Mapped[str | None] = mapped_column(String(500))
 
 
 class DocumentPage(Base):
@@ -127,5 +146,73 @@ class ProcessingJob(Timestamps, Base):
     status: Mapped[JobStatus] = mapped_column(
         Enum(JobStatus, native_enum=False, length=16), default=JobStatus.queued, index=True
     )
+    kind: Mapped[JobKind] = mapped_column(
+        Enum(JobKind, native_enum=False, length=16),
+        default=JobKind.parse,
+        server_default=JobKind.parse.value,
+    )
     attempts: Mapped[int] = mapped_column(default=0)
     error: Mapped[str | None] = mapped_column(String(1000))
+
+
+class Extracted(Timestamps):
+    """Rows extracted from one of a user's documents."""
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+
+
+class SyllabusCourse(Extracted, Base):
+    __tablename__ = "syllabus_courses"
+
+    document_id: Mapped[str] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(300))
+    code: Mapped[str | None] = mapped_column(String(50))
+    objectives: Mapped[list[str]] = mapped_column(JSON)
+
+
+class SyllabusUnit(Extracted, Base):
+    __tablename__ = "syllabus_units"
+
+    course_id: Mapped[str] = mapped_column(
+        ForeignKey("syllabus_courses.id", ondelete="CASCADE"), index=True
+    )
+    number: Mapped[str | None] = mapped_column(String(20))
+    title: Mapped[str] = mapped_column(String(300))
+    marks: Mapped[float | None]
+    position: Mapped[int]
+
+
+class SyllabusTopic(Extracted, Base):
+    __tablename__ = "syllabus_topics"
+
+    unit_id: Mapped[str] = mapped_column(
+        ForeignKey("syllabus_units.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(300))
+    subtopics: Mapped[list[str]] = mapped_column(JSON)
+    page: Mapped[int | None]
+    position: Mapped[int]
+    verified: Mapped[bool]
+
+
+class ExtractedQuestion(Extracted, Base):
+    __tablename__ = "extracted_questions"
+
+    document_id: Mapped[str] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), index=True
+    )
+    parent_id: Mapped[str | None] = mapped_column(
+        ForeignKey("extracted_questions.id", ondelete="CASCADE"), index=True
+    )
+    position: Mapped[int]
+    number: Mapped[str] = mapped_column(String(30))
+    text: Mapped[str] = mapped_column(Text)
+    marks: Mapped[float | None]
+    section: Mapped[str | None] = mapped_column(String(100))
+    question_type: Mapped[str] = mapped_column(String(32))
+    page: Mapped[int | None]
+    # False when the wording was not found on the cited page.
+    verified: Mapped[bool]
