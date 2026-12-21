@@ -241,3 +241,50 @@ class DocumentChunk(Extracted, Base):
     unit: Mapped[str | None] = mapped_column(String(300))
     question_id: Mapped[str | None] = mapped_column(String(36), index=True)
     text: Mapped[str] = mapped_column(Text)
+
+
+class AnalysisRun(Extracted, Base):
+    """One analysis of a subject; the table doubles as its job queue and history."""
+
+    __tablename__ = "analysis_history"
+
+    subject_id: Mapped[str] = mapped_column(
+        ForeignKey("subjects.id", ondelete="CASCADE"), index=True
+    )
+    status: Mapped[ExtractionStatus] = mapped_column(
+        Enum(ExtractionStatus, native_enum=False, length=16),
+        default=ExtractionStatus.queued,
+        index=True,
+    )
+    error: Mapped[str | None] = mapped_column(String(500))
+    result: Mapped[dict | None] = mapped_column(JSON)
+    fingerprint: Mapped[str | None] = mapped_column(String(64))
+
+
+class QuestionTopicMapping(Extracted, Base):
+    __tablename__ = "question_topic_mappings"
+    __table_args__ = (UniqueConstraint("question_id", "topic_id", name="uq_question_topic"),)
+
+    question_id: Mapped[str] = mapped_column(
+        ForeignKey("extracted_questions.id", ondelete="CASCADE"), index=True
+    )
+    topic_id: Mapped[str] = mapped_column(
+        ForeignKey("syllabus_topics.id", ondelete="CASCADE"), index=True
+    )
+
+
+class TopicStatistic(Extracted, Base):
+    __tablename__ = "topic_statistics"
+
+    subject_id: Mapped[str] = mapped_column(
+        ForeignKey("subjects.id", ondelete="CASCADE"), index=True
+    )
+    topic_id: Mapped[str] = mapped_column(
+        ForeignKey("syllabus_topics.id", ondelete="CASCADE"), index=True
+    )
+    appearances: Mapped[int]
+    papers: Mapped[int]
+    total_marks: Mapped[float]
+    last_year: Mapped[int | None]
+    score: Mapped[float]
+    priority: Mapped[str] = mapped_column(String(20))

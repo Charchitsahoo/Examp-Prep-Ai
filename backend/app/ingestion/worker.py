@@ -10,10 +10,12 @@ from sqlalchemy import delete, or_, select, update
 from sqlalchemy.orm import Session
 
 from .. import llm
+from ..analysis import service as analysis
 from ..config import get_settings
 from ..db import get_engine
 from ..extraction import service as extraction
 from ..models import (
+    AnalysisRun,
     DocStatus,
     DocType,
     Document,
@@ -87,6 +89,11 @@ def recover() -> None:
                 job.status = JobStatus.failed
                 message = "Processing was interrupted repeatedly."
                 _set_state(db, job.document_id, job.kind, failed=message)
+        db.execute(
+            update(AnalysisRun)
+            .where(AnalysisRun.status == ExtractionStatus.running)
+            .values(status=ExtractionStatus.queued)
+        )
         db.flush()
         # Documents uploaded before processing existed have no job yet.
         without_job = select(Document).where(
@@ -197,12 +204,39 @@ def _extract(db: Session, document_id: str) -> None:
         enqueue(db, document, JobKind.index)  # re-chunk along the new structure
 
 
+def _run_next_analysis(db: Session) -> bool:
+    run = db.scalar(
+        select(AnalysisRun)
+        .where(AnalysisRun.status == ExtractionStatus.queued)
+        .order_by(AnalysisRun.created_at)
+        .limit(1)
+    )
+    if run is None:
+        return False
+    run_id = run.id
+    run.status = ExtractionStatus.running
+    db.commit()
+    try:
+        analysis.run_analysis(db, run_id)
+        state = {"status": ExtractionStatus.done}
+    except Exception as exc:
+        db.rollback()
+        log.exception("analysis %s failed", run_id)
+        safe = isinstance(exc, analysis.AnalysisError | llm.LLMError)
+        message = str(exc) if safe else "The analysis failed. See the server log."
+        state = {"status": ExtractionStatus.failed, "error": message[:500]}
+    db.execute(update(AnalysisRun).where(AnalysisRun.id == run_id).values(**state))
+    db.commit()
+    return True
+
+
 def run_next_job() -> bool:
     """Process one queued job. Returns False when the queue is empty."""
     with Session(get_engine()) as db:
         job = _claim(db)
         if job is None:
-            return False
+            # Analyses wait until documents are processed.
+            return _run_next_analysis(db)
         job_id, document_id, kind = job.id, job.document_id, job.kind
         try:
             handlers = {

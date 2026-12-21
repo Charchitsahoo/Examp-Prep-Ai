@@ -6,10 +6,10 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and phase plan.
 
 ## Status
 
-**Phase 4 of 9:** accounts, PDF library, background text extraction with OCR fallback, automatic
+**Phase 5 of 9:** accounts, PDF library, background text extraction with OCR fallback, automatic
 classification. Syllabus and
-question extraction uses Google Gemini: add `GEMINI_API_KEY` to `backend/.env`. The text of your
-syllabi and question papers is sent to Google. Topic analysis is not available yet.
+question extraction and topic matching use Google Gemini: add `GEMINI_API_KEY` to `backend/.env`. The text of your
+syllabi and question papers is sent to Google. Topic analysis is on the Analysis page.
 
 Search runs on your machine: the first document processed downloads about 150 MB of embedding
 and reranking models into `backend/data/models`. The embedded Qdrant store allows only one

@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 os.environ.setdefault("SECRET_KEY", "test-only-secret-key-0123456789abcdef")
 
+from app.analysis import service as analysis_service  # noqa: E402
 from app.config import get_settings  # noqa: E402
 from app.db import Base, get_engine  # noqa: E402
 from app.main import create_app  # noqa: E402
@@ -33,7 +34,7 @@ def app(tmp_path, monkeypatch):
     monkeypatch.setenv("QDRANT_URL", "")
     # Word-overlap stand-in, so tests need no model downloads.
     embedder = FakeEmbedder()
-    for module in (indexer, retriever):
+    for module in (indexer, retriever, analysis_service):
         monkeypatch.setattr(module, "get_embedder", lambda: embedder)
     monkeypatch.setenv("MIN_RERANK_SCORE", "0.5")
     monkeypatch.setenv("MIN_SIMILARITY", "0.6")

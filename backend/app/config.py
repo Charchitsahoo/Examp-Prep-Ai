@@ -4,6 +4,8 @@ from pathlib import Path
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from .analysis.stats import Weights
+
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 
 
@@ -34,6 +36,10 @@ class Settings(BaseSettings):
     min_rerank_score: float = -9.0
     min_similarity: float = 0.66
     similar_question_threshold: float = 0.82
+    # Used to match questions to topics only when no language model is available.
+    min_topic_similarity: float = 0.62
+    # Priority score weights, e.g. PRIORITY_WEIGHTS='{"frequency":0.5,"marks":0.5}'
+    priority_weights: Weights = Weights()
 
 
 @lru_cache
