@@ -13,7 +13,6 @@ from .routers import (
     chat,
     documents,
     extracted,
-    mock_tests,
     planning,
     search,
     subjects,
@@ -82,7 +81,6 @@ def create_app() -> FastAPI:
     app.include_router(analysis.router)
     app.include_router(chat.router)
     app.include_router(planning.router)
-    app.include_router(mock_tests.router)
     return app
 
 

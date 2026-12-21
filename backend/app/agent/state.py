@@ -36,8 +36,6 @@ class Context:
     db: Session
     user_id: str
     subject_id: str | None
-    days: int | None = None
-    hours: float | None = None
     _sources: dict = field(default_factory=dict)
 
     def cite(self, document_id, filename, page, year, text) -> Source:
@@ -59,8 +57,6 @@ class AgentState(TypedDict, total=False):
     question: str
     history: list[tuple[str, str]]  # (role, content), oldest first
     search_query: str
-    days: int | None
-    hours: float | None
     pending: list[str]  # tools still to run
     used: Annotated[list[str], operator.add]
     facts: Annotated[list[str], operator.add]

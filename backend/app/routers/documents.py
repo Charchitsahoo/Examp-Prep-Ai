@@ -23,7 +23,6 @@ from ..models import (
     User,
     new_id,
 )
-from ..planning.service import preparation_progress
 from ..ratelimit import GENERATE, UPLOAD
 from ..schemas import DashboardOut, DocumentOut, DocumentPatch, PageOut
 from ..security import current_user
@@ -232,7 +231,6 @@ def dashboard(user: User = Depends(current_user), db: Session = Depends(get_db))
         recent_analyses=[
             {"subject_id": i, "name": name, "analysed_at": at} for i, name, at in analysed
         ],
-        progress_percent=preparation_progress(db, user.id),
         total_documents=db.scalar(count.where(mine)),
         question_papers=db.scalar(
             count.where(

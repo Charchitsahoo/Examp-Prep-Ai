@@ -8,11 +8,11 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and phase plan.
 
 **All 9 phases are built:** accounts, PDF library, background text extraction with OCR fallback, automatic
 classification, syllabus and question extraction, topic analysis and a study assistant that cites
-file and page, plus a study planner, practice questions and timed mock tests with AI marking.
+file and page, plus important past questions and AI-written practice questions.
 
 Extraction, topic matching and the assistant use Google Gemini: add `GEMINI_API_KEY` to
 `backend/.env`. The text of your syllabi and question papers, and the passages and questions used
-to answer a chat message, and your mock test answers, are sent to Google.
+to answer a chat message, are sent to Google.
 
 Search runs on your machine by default: the first document processed downloads about 150 MB of embedding
 and reranking models into `backend/data/models`. Passage vectors are kept in the database: pgvector

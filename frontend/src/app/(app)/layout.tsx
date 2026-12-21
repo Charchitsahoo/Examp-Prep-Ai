@@ -2,8 +2,6 @@
 
 import {
   BarChart3,
-  CalendarDays,
-  ClipboardCheck,
   FileText,
   GraduationCap,
   LayoutDashboard,
@@ -22,8 +20,6 @@ const NAV = [
   { href: "/documents", label: "Library", icon: FileText },
   { href: "/analysis", label: "Analysis", icon: BarChart3 },
   { href: "/assistant", label: "Assistant", icon: MessageSquare },
-  { href: "/planner", label: "Planner", icon: CalendarDays },
-  { href: "/mock-tests", label: "Mock tests", icon: ClipboardCheck },
 ];
 
 export default function AppLayout({ children }: { children: ReactNode }) {

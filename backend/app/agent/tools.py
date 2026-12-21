@@ -1,17 +1,12 @@
 """The tools the agent can choose from. All are read-only and scoped to one user."""
 
 from collections import Counter
-from datetime import date, timedelta
 
 from sqlalchemy import select
 
-from ..analysis.service import load_records, load_topics
-from ..mock import tests as mock_tests
-from ..mock.blueprint import assign_topics
-from ..models import Document, MockStatus, MockTest, StudyPlan, Subject, SyllabusCourse
+from ..analysis.service import latest_analysis, load_records, load_topics
+from ..models import Document, Subject, SyllabusCourse
 from ..planning.questions import important_questions, pick_topics
-from ..planning.scheduler import MAX_DAYS
-from ..planning.service import latest_analysis, schedule, topic_list
 from ..rag.retriever import retrieve
 from .state import Context, Findings
 
@@ -176,58 +171,6 @@ def _course_documents(ctx: Context, units: dict) -> dict:
     return {c.id: c.document_id for c in rows}
 
 
-PLAN_DAYS_SHOWN = 14
-DEFAULT_HOURS = 3
-
-
-def study_plan_generator(ctx: Context, query: str) -> Findings:
-    """A preview of a timetable. Saving one is done on the Planner page."""
-    subject = _subject(ctx)
-    if not subject:
-        return NO_SUBJECT
-    saved = ctx.db.scalar(
-        select(StudyPlan).where(
-            StudyPlan.user_id == ctx.user_id, StudyPlan.subject_id == subject.id
-        )
-    )
-    today = date.today()
-    if ctx.days:
-        exam = today + timedelta(days=min(max(ctx.days, 1), MAX_DAYS))
-    elif saved and saved.exam_date > today:
-        exam = saved.exam_date
-    else:
-        return Findings(facts=["Ask the student for the exam date and daily study hours."])
-    topics, warnings = topic_list(ctx.db, ctx.user_id, subject)
-    if not topics:
-        return Findings(facts=warnings)
-    hours = ctx.hours or (saved.daily_hours if saved else None)
-    findings = Findings(facts=warnings)
-    if not hours:
-        hours = DEFAULT_HOURS
-        findings.facts.append(f"Daily hours were not given: assumed {DEFAULT_HOURS} hours.")
-    hours = min(max(hours, 0.5), 16)
-    built = schedule(topics, exam, hours, today)
-    findings.facts.append(
-        f"Proposed plan: exam on {exam}, {hours:g} hours a day. It is not saved; "
-        "the student can save it on the Planner page."
-    )
-    for number, day in enumerate(built["days"][:PLAN_DAYS_SHOWN], 1):
-        blocks = "; ".join(
-            f"{'' if b['kind'] == 'mock' else b['kind'] + ' '}{b['title']} {b['minutes']} min"
-            for b in day["blocks"]
-        )
-        findings.facts.append(f"Day {number} ({day['date']}): {blocks}")
-    if built["not_scheduled"]:
-        findings.facts.append("No time for: " + ", ".join(built["not_scheduled"]))
-    result = _result(ctx)
-    for topic in result["topics"][:3] if result else []:
-        if topic["evidence"]:
-            markers, sources = _cite_evidence(ctx, topic["evidence"])
-            findings.sources += sources
-            findings.facts.append(f"Why {topic['name']}: {topic['explanation']} {markers}")
-    return findings
-
-
 def important_question_generator(ctx: Context, query: str) -> Findings:
     if not _subject(ctx):
         return NO_SUBJECT
@@ -253,58 +196,6 @@ def important_question_generator(ctx: Context, query: str) -> Findings:
     return findings
 
 
-DEFAULT_TEST_MARKS = 50
-
-
-def mock_test_generator(ctx: Context, query: str) -> Findings:
-    """The shape a mock paper would take. Tests are created on the Mock tests page."""
-    subject = _subject(ctx)
-    if not subject:
-        return NO_SUBJECT
-    topics, warnings = mock_tests.topics_for_test(ctx.db, ctx.user_id, subject, [])
-    if not topics:
-        return Findings(facts=warnings)
-    sections, source = mock_tests.format_for(ctx.db, ctx.user_id, subject.id, DEFAULT_TEST_MARKS)
-    findings = Findings(facts=warnings)
-    findings.facts.append(
-        "No test has been created. The student creates and takes one on the Mock tests page."
-    )
-    findings.facts.append(
-        f"A {DEFAULT_TEST_MARKS}-mark paper {source} would have: "
-        + "; ".join(f"{s.title}: {s.count} x {s.marks:g} marks" for s in sections)
-    )
-    slots = sum(s.count for s in sections)
-    names = Counter(t["name"] for t in assign_topics(topics, slots))
-    findings.facts.append("Topics it would draw on: " + ", ".join(names))
-    return findings
-
-
-def answer_evaluator(ctx: Context, query: str) -> Findings:
-    """Results of marked mock tests. Marking itself happens when a test is submitted."""
-    if not _subject(ctx):
-        return NO_SUBJECT
-    test = ctx.db.scalar(
-        select(MockTest)
-        .where(
-            MockTest.user_id == ctx.user_id,
-            MockTest.subject_id == ctx.subject_id,
-            MockTest.status == MockStatus.evaluated,
-        )
-        .order_by(MockTest.created_at.desc())
-        .limit(1)
-    )
-    if not test:
-        return Findings(facts=["No marked mock test yet. Answers are marked on submission."])
-    score, topics = mock_tests.performance(ctx.db, test)
-    findings = Findings(facts=[f"Latest mock test: {score:g} of {test.total_marks:g} marks."])
-    for row in topics:
-        weak = " (weak)" if row["weak"] else ""
-        findings.facts.append(
-            f"{row['topic']}: {row['awarded']:g}/{row['maximum']:g}, {row['percent']}%{weak}"
-        )
-    return findings
-
-
 # Name -> (function, description shown to the planner).
 TOOLS = {
     "knowledge_retriever": (
@@ -325,20 +216,8 @@ TOOLS = {
         question_paper_analyzer,
         "Overview of the uploaded papers: years, question counts and types.",
     ),
-    "study_plan_generator": (
-        study_plan_generator,
-        "A day-by-day study timetable up to the exam. Use to prepare or plan.",
-    ),
     "important_question_generator": (
         important_question_generator,
         "Likely-useful past questions and new practice questions.",
-    ),
-    "mock_test_generator": (
-        mock_test_generator,
-        "The format and topics a mock exam would have.",
-    ),
-    "answer_evaluator": (
-        answer_evaluator,
-        "The student's marks and weak topics from their latest mock test.",
     ),
 }
